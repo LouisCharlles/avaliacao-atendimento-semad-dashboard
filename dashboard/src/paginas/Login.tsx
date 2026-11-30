@@ -5,7 +5,7 @@ import logoColorido from '../assets/logos/semad-colorido-vertical-fundo-escuro.p
 import Rodape from '../components/Rodape';
 import CampoSenha from '../components/CampoSenha';
 
-const SENHA_MINIMA = 10;
+const SENHA_MINIMA = 6;
 
 type Modo = 'entrar' | 'trocar';
 

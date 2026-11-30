@@ -6,7 +6,7 @@ import Cartao from '../components/Cartao';
 import CampoSenha from '../components/CampoSenha';
 import Rodape from '../components/Rodape';
 
-const SENHA_MINIMA = 10;
+const SENHA_MINIMA = 6;
 
 const PERFIS_PADRAO: Record<Perfil, string> = {
   atendimento: 'Atendimento',

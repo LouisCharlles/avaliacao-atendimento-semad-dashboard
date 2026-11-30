@@ -29,7 +29,7 @@ const loginSchema = z.object({
 // bcrypt considera só os primeiros 72 bytes da senha; acima disso o resto seria ignorado em silêncio.
 export const novaSenhaSchema = z
   .string()
-  .min(10, 'A nova senha deve ter pelo menos 10 caracteres.')
+  .min(6, 'A nova senha deve ter pelo menos 6 caracteres.')
   .refine((s) => Buffer.byteLength(s, 'utf8') <= 72, 'A nova senha deve ter no máximo 72 caracteres.');
 
 const trocarSenhaSchema = z.object({

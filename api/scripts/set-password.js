@@ -26,8 +26,8 @@ async function lerSenha() {
 }
 
 const senha = await lerSenha();
-if (!senha || senha.length < 10) {
-  console.error('\nA senha deve ter pelo menos 10 caracteres.');
+if (!senha || senha.length < 6) {
+  console.error('\nA senha deve ter pelo menos 6 caracteres.');
   process.exit(1);
 }
 

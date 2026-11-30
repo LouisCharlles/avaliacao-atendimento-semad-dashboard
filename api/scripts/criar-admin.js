@@ -41,8 +41,8 @@ async function lerSenha() {
 }
 
 const senha = await lerSenha();
-if (!senha || senha.length < 10 || Buffer.byteLength(senha, 'utf8') > 72) {
-  console.error('A senha deve ter de 10 a 72 caracteres.');
+if (!senha || senha.length < 6 || Buffer.byteLength(senha, 'utf8') > 72) {
+  console.error('A senha deve ter de 6 a 72 caracteres.');
   process.exit(1);
 }
 
