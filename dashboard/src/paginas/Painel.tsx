@@ -3,7 +3,6 @@ import { api, ErroApi } from '../lib/api';
 import type { Filtros, Painel, Usuario } from '../lib/tipos';
 import { NOME_SETOR } from '../lib/dominio';
 import { dataBr, horaBr, numero } from '../lib/formato';
-import logoBranco from '../assets/logos/semad-branco-horizontal.png';
 import BarraFiltros, { intervaloDoPreset, MenuExportar, type Preset } from '../components/BarraFiltros';
 import Indicadores from '../components/Indicadores';
 import Cartao from '../components/Cartao';
@@ -20,20 +19,10 @@ const ATUALIZAR_A_CADA_MS = 2 * 60 * 1000;
 
 interface Props {
   usuario: Usuario;
-  onSair: () => void;
   onSessaoExpirada: () => void;
 }
 
-function iniciais(nome: string) {
-  return nome
-    .split(/\s+/)
-    .filter((p) => p.length > 2)
-    .slice(0, 2)
-    .map((p) => p[0].toUpperCase())
-    .join('');
-}
-
-export default function PainelPagina({ usuario, onSair, onSessaoExpirada }: Props) {
+export default function PainelPagina({ usuario, onSessaoExpirada }: Props) {
   const [preset, setPreset] = useState<Preset>('30d');
   const [filtros, setFiltros] = useState<Filtros>({ ...intervaloDoPreset('30d')!, setor: null });
   const [painel, setPainel] = useState<Painel | null>(null);
@@ -84,27 +73,6 @@ export default function PainelPagina({ usuario, onSair, onSessaoExpirada }: Prop
 
   return (
     <>
-      <header className="cabecalho">
-        <div className="cabecalho__in">
-          <img className="cabecalho__logo" src={logoBranco} alt="Prefeitura de São Luís — SEMAD" />
-          <span className="cabecalho__sep" />
-          <div className="cabecalho__titulo">
-            Painel de Avaliação do Atendimento
-            <small>Central de Atendimento ao Servidor · CEAT</small>
-          </div>
-          <div className="cabecalho__espaco" />
-          <div className="usuario">
-            <div className="usuario__avatar" aria-hidden>{iniciais(usuario.nome) || 'U'}</div>
-            <div className="usuario__txt">
-              <div className="usuario__nome">{usuario.nome}</div>
-              <div className="usuario__perfil">Perfil: {usuario.perfilRotulo}</div>
-            </div>
-            <button className="btn btn--fantasma" onClick={onSair}>Sair</button>
-          </div>
-        </div>
-        <div className="cabecalho__faixa" />
-      </header>
-
       <main className="conteudo" ref={raiz}>
         <div className="titulo-pagina">
           <div>

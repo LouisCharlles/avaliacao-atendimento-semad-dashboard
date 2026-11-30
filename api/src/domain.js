@@ -98,6 +98,7 @@ export const SETORES = [
 export const PERFIS = {
   atendimento: 'Atendimento',
   assessoria_tecnica: 'Assessoria Técnica',
+  administrador: 'Administrador',
 };
 
 export function rotuloEscala(pergunta, valor) {

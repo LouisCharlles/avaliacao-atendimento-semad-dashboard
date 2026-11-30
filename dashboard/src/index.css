@@ -263,6 +263,28 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
   .rodape__in { gap: 20px; }
 }
 
+/* ---------- Gestão de usuários (administrador) ---------- */
+.navegacao { display: inline-flex; gap: 4px; margin-left: 8px; }
+.navegacao button {
+  height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--raio-sm);
+  background: transparent; color: rgba(255, 255, 255, 0.8); font-weight: 600; font-size: 13px;
+}
+.navegacao button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.navegacao button[aria-current='page'] { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.3); color: #fff; }
+.btn--pequeno { height: 30px; padding: 0 10px; font-size: 12.5px; }
+.btn--perigo { color: var(--ruim); border-color: #f0c4c0; }
+.btn--perigo:hover { background: #fdecea; }
+.acoes { display: flex; gap: 6px; justify-content: flex-end; }
+.chip--admin { background: #fff4d6; border-color: #f3dc9b; color: #6b4e00; font-weight: 600; }
+.chip--ativo { background: #e7f6ec; border-color: #b7e1c4; color: #1b5e33; }
+.chip--inativo { background: #fdecea; border-color: #f5c2bd; color: #8c1d18; }
+.chip--voce { margin-left: 6px; }
+.linha--inativa td { color: var(--tinta-3); }
+.tenue { color: var(--tinta-3); }
+.select--bloco { width: 100%; min-width: 0; height: 44px; }
+.campo select:focus { outline: none; border-color: var(--marca-azul); box-shadow: 0 0 0 3px rgba(28, 92, 171, 0.18); }
+@media (max-width: 720px) { .navegacao { margin-left: 0; } }
+
 /* Modo temporário usado na exportação em PDF (largura fixa, coluna única). */
 .conteudo.exportando { width: 960px; max-width: 960px; margin-left: 0; }
 .exportando .grade { align-items: start; }

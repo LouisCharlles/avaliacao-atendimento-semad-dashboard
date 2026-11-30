@@ -46,6 +46,16 @@ docker compose exec api npm run set-password -- atendimento
 docker compose exec api npm run set-password -- assessoria
 ```
 
+### Administrador (desenvolvedor)
+
+O perfil **Administrador** vê o painel e tem a página **Usuários** (no cabeçalho), onde cria contas, edita nome e perfil, desativa/reativa e redefine senhas. Contas não são excluídas: desativar bloqueia o acesso e preserva o histórico. O primeiro administrador é criado no servidor (a senha é pedida no terminal, duas vezes):
+
+```bash
+docker compose exec api npm run criar-admin -- <usuario> "Nome completo"
+```
+
+Se o usuário já existir, ele é promovido a administrador ativo e recebe a nova senha. Proteções: o administrador não altera o próprio perfil nem desativa a própria conta, o último administrador ativo não pode ser removido, e a própria senha é trocada pela tela de login. Toda ação fica na tabela `auditoria_usuarios`.
+
 Dados de teste (opcional, **só em homologação**):
 
 ```bash
@@ -63,7 +73,7 @@ O totem precisa de dois valores deste servidor:
 
 ## Dashboard
 
-- **Acesso:** login único em `/`. Os perfis **Atendimento** e **Assessoria Técnica** têm as mesmas permissões.
+- **Acesso:** login único em `/`. Os perfis **Atendimento** e **Assessoria Técnica** têm as mesmas permissões. O **Administrador** também gerencia as contas (página **Usuários**).
 - **Filtros:** Hoje, 7, 30 ou 90 dias, Este mês, Mês anterior, Personalizado, e por setor.
 - **Indicadores:** índice de satisfação geral, total de avaliações, nota média da CEAT, % de demandas resolvidas totalmente e comentários. Cada um traz a variação em relação ao período anterior.
 - **Gráficos (Recharts):** distribuição das perguntas 1 a 4 em escala divergente, resolução da demanda (P5), evolução diária (volume ou satisfação), satisfação por setor e horários de pico.
@@ -81,6 +91,7 @@ Exemplos em `docs/prototipo/`: telas do dashboard, um PDF e um Excel gerados com
 
 - Senhas com hash **bcrypt**. O login leva o mesmo tempo para usuário existente ou inexistente.
 - Sessão em **JWT dentro de cookie `httpOnly` + `SameSite=Strict`**, válida por 8 h. Com HTTPS, use `COOKIE_SECURE=true`.
+- A cada requisição a sessão é conferida no banco: desativar a conta, mudar o perfil ou trocar/redefinir a senha encerra na hora as sessões abertas dela.
 - Limite de **10 tentativas de login erradas por IP a cada 15 min**. Todas as tentativas ficam registradas na tabela `auditoria_login`.
 - `helmet`, validação de todas as entradas com `zod` e limite de 20 KB por requisição.
 - Envio do totem autenticado por `X-Totem-Key` e limitado a 60 envios por minuto. **Atenção:** a chave fica dentro do APK, então mantenha a API acessível apenas pela rede interna.
@@ -108,6 +119,9 @@ cd dashboard && npm install && npm run dev                           # http://lo
 | GET | `/api/painel?inicio=AAAA-MM-DD&fim=AAAA-MM-DD&setor=SIGLA` | sessão |
 | GET | `/api/painel/exportar/excel?…` | sessão |
 | GET | `/api/painel/respostas?…` | sessão |
+| GET · POST | `/api/usuarios` | administrador (listar · criar) |
+| PATCH | `/api/usuarios/:id` | administrador (nome, perfil, ativo) |
+| POST | `/api/usuarios/:id/senha` | administrador (redefinir senha) |
 
 Corpo esperado em `POST /api/avaliacoes`:
 

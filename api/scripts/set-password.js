@@ -32,7 +32,7 @@ if (!senha || senha.length < 10) {
 }
 
 const hash = await bcrypt.hash(senha, config.bcryptCusto);
-const { rowCount } = await pool.query('UPDATE usuarios SET senha_hash = $1 WHERE usuario = $2', [hash, usuario]);
+const { rowCount } = await pool.query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE usuario = $2', [hash, usuario]);
 await pool.end();
 if (!rowCount) {
   console.error(`\nUsuário "${usuario}" não encontrado.`);

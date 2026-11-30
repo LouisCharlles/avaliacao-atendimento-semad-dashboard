@@ -13,7 +13,8 @@
     "dev": "node --watch src/server.js",
     "migrate": "node src/db/migrate.js",
     "seed:demo": "node scripts/seed-demo.js",
-    "set-password": "node scripts/set-password.js"
+    "set-password": "node scripts/set-password.js",
+    "criar-admin": "node scripts/criar-admin.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

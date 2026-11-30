@@ -11,12 +11,20 @@ CREATE TABLE IF NOT EXISTS usuarios (
   id               SERIAL       PRIMARY KEY,
   usuario          VARCHAR(50)  NOT NULL UNIQUE,
   nome             VARCHAR(120) NOT NULL,
-  perfil           VARCHAR(30)  NOT NULL CHECK (perfil IN ('atendimento', 'assessoria_tecnica')),
+  perfil           VARCHAR(30)  NOT NULL CHECK (perfil IN ('atendimento', 'assessoria_tecnica', 'administrador')),
   senha_hash       TEXT         NOT NULL,
   ativo            BOOLEAN      NOT NULL DEFAULT TRUE,
   criado_em        TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  ultimo_login_em  TIMESTAMPTZ
+  ultimo_login_em  TIMESTAMPTZ,
+  -- Incrementada ao trocar senha, perfil ou situação: invalida as sessões já emitidas.
+  sessao_versao    INTEGER      NOT NULL DEFAULT 0
 );
+
+-- Bancos criados antes do perfil administrador: atualiza a restrição e a coluna de sessão.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sessao_versao INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_perfil_check;
+ALTER TABLE usuarios ADD CONSTRAINT usuarios_perfil_check
+  CHECK (perfil IN ('atendimento', 'assessoria_tecnica', 'administrador'));
 
 CREATE TABLE IF NOT EXISTS avaliacoes (
   id                 BIGSERIAL    PRIMARY KEY,
@@ -43,4 +51,15 @@ CREATE TABLE IF NOT EXISTS auditoria_login (
   sucesso    BOOLEAN      NOT NULL,
   ip         VARCHAR(64),
   criado_em  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- Ações administrativas sobre contas (criação, edição, ativação, redefinição de senha).
+CREATE TABLE IF NOT EXISTS auditoria_usuarios (
+  id            BIGSERIAL    PRIMARY KEY,
+  ator          VARCHAR(50)  NOT NULL,
+  acao          VARCHAR(30)  NOT NULL,
+  alvo          VARCHAR(50)  NOT NULL,
+  detalhes      JSONB,
+  ip            VARCHAR(64),
+  criado_em     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
