@@ -22,6 +22,20 @@ const limiteLogin = rateLimit({
   message: { erro: 'Muitas tentativas de login. Aguarde 15 minutos e tente novamente.' },
 });
 
+// Troca da própria senha com a sessão aberta: limita por conta (não por IP), para que uma sessão
+// esquecida aberta não sirva para adivinhar a senha atual. Só conta senha atual errada; erros de
+// preenchimento (nova senha curta, confirmação, etc.) não gastam tentativas.
+const limiteMinhaSenha = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req, res) => !res.locals.senhaAtualErrada,
+  keyGenerator: (req) => `usuario:${req.usuario.id}`,
+  message: { erro: 'Muitas tentativas com a senha atual errada. Aguarde 15 minutos e tente novamente.' },
+});
+
 const loginSchema = z.object({
   usuario: z.string().trim().min(1).max(50),
   senha: z.string().min(1).max(200),
@@ -35,6 +49,11 @@ export const novaSenhaSchema = z
 
 const trocarSenhaSchema = z.object({
   usuario: z.string().trim().min(1).max(50),
+  senhaAtual: z.string().min(1).max(200),
+  novaSenha: novaSenhaSchema,
+});
+
+const minhaSenhaSchema = z.object({
   senhaAtual: z.string().min(1).max(200),
   novaSenha: novaSenhaSchema,
 });
@@ -120,6 +139,69 @@ authRouter.post('/trocar-senha', limiteLogin, async (req, res, next) => {
       cliente.release();
     }
     limparCookie(req, res);
+    return res.status(204).end();
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Troca da própria senha por quem já está logado. Exige a senha atual. A sessão em uso continua
+// aberta (recebe um cookie novo); as outras sessões da conta são encerradas, como na troca pelo login.
+// Erros respondem 400/429, nunca 401: no painel, 401 significa "sessão encerrada" e faria logout.
+authRouter.post('/minha-senha', exigirSessao, limiteMinhaSenha, async (req, res, next) => {
+  try {
+    const dados = minhaSenhaSchema.safeParse(req.body);
+    if (!dados.success) {
+      const problemaNova = dados.error.issues.find((i) => i.path[0] === 'novaSenha');
+      return res.status(400).json({ erro: problemaNova?.message ?? 'Preencha todos os campos.' });
+    }
+    const { senhaAtual, novaSenha } = dados.data;
+
+    const { rows } = await query('SELECT senha_hash FROM usuarios WHERE id = $1', [req.usuario.id]);
+    const ok = await bcrypt.compare(senhaAtual, rows[0]?.senha_hash ?? HASH_FALSO);
+    if (!ok) {
+      res.locals.senhaAtualErrada = true;
+      await query('INSERT INTO auditoria_login (usuario, sucesso, ip) VALUES ($1, false, $2)', [
+        req.usuario.usuario,
+        req.ip,
+      ]);
+      return res.status(400).json({ erro: 'A senha atual está incorreta.', campo: 'senhaAtual' });
+    }
+    if (novaSenha === senhaAtual) {
+      return res.status(400).json({ erro: 'A nova senha deve ser diferente da senha atual.' });
+    }
+
+    const hash = await bcrypt.hash(novaSenha, config.bcryptCusto);
+    const cliente = await pool.connect();
+    let atualizado;
+    try {
+      await cliente.query('BEGIN');
+      ({
+        rows: [atualizado],
+      } = await cliente.query(
+        `UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE id = $2
+         RETURNING id, usuario, nome, perfil, sessao_versao`,
+        [hash, req.usuario.id],
+      ));
+      await cliente.query(
+        `UPDATE sessoes SET encerrada_em = now(), motivo = 'revogada'
+          WHERE usuario_id = $1 AND encerrada_em IS NULL AND id <> $2`,
+        [req.usuario.id, req.sessaoId],
+      );
+      await cliente.query(
+        'INSERT INTO auditoria_usuarios (ator, acao, alvo, detalhes, ip) VALUES ($1, $2, $3, NULL, $4)',
+        [req.usuario.usuario, 'trocar_propria_senha', req.usuario.usuario, req.ip],
+      );
+      await cliente.query('COMMIT');
+    } catch (err) {
+      await cliente.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      cliente.release();
+    }
+    // Novo cookie com a versão de sessão atualizada: sem ele, a própria sessão seria revogada.
+    // O prazo máximo continua contado do login (iniciada_em, conferido no banco).
+    res.cookie(nomeCookie(req), emitirToken(atualizado, req.sessaoId), opcoesCookie(req));
     return res.status(204).end();
   } catch (err) {
     return next(err);

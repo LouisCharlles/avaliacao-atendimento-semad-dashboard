@@ -208,7 +208,7 @@ usuariosRouter.post('/:id/senha', async (req, res, next) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ erro: 'Identificador inválido.' });
   if (id.data === req.usuario.id) {
-    return res.status(400).json({ erro: 'Para a sua própria senha, use "Trocar senha" na tela de login.' });
+    return res.status(400).json({ erro: 'Para a sua própria senha, use "Alterar senha", no topo da tela.' });
   }
   const dados = senhaSchema.safeParse(req.body);
   if (!dados.success) return res.status(400).json({ erro: primeiroErro(dados) });

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ErroApi } from '../lib/api';
 import type { Conta, Perfil, ResumoSessoes, Usuario } from '../lib/tipos';
 import { dataHoraBr, duracao } from '../lib/formato';
 import Cartao from '../components/Cartao';
 import CampoSenha from '../components/CampoSenha';
+import Modal from '../components/Modal';
 import Rodape from '../components/Rodape';
 
 const SENHA_MINIMA = 6;
@@ -14,7 +15,7 @@ const PERFIS_PADRAO: Record<Perfil, string> = {
   administrador: 'Administrador',
 };
 
-type Modo = { tipo: 'novo' } | { tipo: 'editar'; conta: Conta } | { tipo: 'senha'; conta: Conta };
+type Modo = null | { tipo: 'novo' } | { tipo: 'editar'; conta: Conta } | { tipo: 'senha'; conta: Conta };
 
 interface Props {
   usuario: Usuario;
@@ -25,16 +26,10 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
   const [contas, setContas] = useState<Conta[] | null>(null);
   const [perfis, setPerfis] = useState<Record<Perfil, string>>(PERFIS_PADRAO);
   const [resumo, setResumo] = useState<ResumoSessoes | null>(null);
-  const [modo, setModo] = useState<Modo>({ tipo: 'novo' });
+  const [modo, setModo] = useState<Modo>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<number | null>(null);
-  const formulario = useRef<HTMLDivElement>(null);
-
-  // O formulário fica abaixo da tabela: ao escolher Editar/Senha, rola até ele.
-  useEffect(() => {
-    if (modo.tipo !== 'novo') formulario.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [modo]);
 
   const tratarErro = useCallback(
     (e: unknown, padrao: string) => {
@@ -63,7 +58,7 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
   function concluir(mensagem: string) {
     setErro(null);
     setSucesso(mensagem);
-    setModo({ tipo: 'novo' });
+    setModo(null);
     carregar();
   }
 
@@ -112,7 +107,16 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
         )}
 
         <div className="grade">
-          <Cartao className="c12" titulo="Contas" subtitulo="Contas desativadas não conseguem entrar, mas o histórico é preservado">
+          <Cartao
+            className="c12"
+            titulo="Contas"
+            subtitulo="Contas desativadas não conseguem entrar, mas o histórico é preservado"
+            acoes={
+              <button className="btn btn--primario" onClick={() => setModo({ tipo: 'novo' })} aria-haspopup="dialog">
+                <span aria-hidden>＋</span> Novo usuário
+              </button>
+            }
+          >
             {!contas ? (
               <div className="vazio">Carregando…</div>
             ) : (
@@ -162,12 +166,12 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
                           </td>
                           <td>
                             <div className="acoes">
-                              <button className="btn btn--pequeno" onClick={() => setModo({ tipo: 'editar', conta: c })}>
+                              <button className="btn btn--pequeno" onClick={() => setModo({ tipo: 'editar', conta: c })} aria-haspopup="dialog">
                                 Editar
                               </button>
                               {!propria && (
                                 <>
-                                  <button className="btn btn--pequeno" onClick={() => setModo({ tipo: 'senha', conta: c })}>
+                                  <button className="btn btn--pequeno" onClick={() => setModo({ tipo: 'senha', conta: c })} aria-haspopup="dialog">
                                     Senha
                                   </button>
                                   <button
@@ -190,32 +194,31 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
             )}
           </Cartao>
 
-          <div className="c6" ref={formulario}>
-            {modo.tipo === 'novo' && (
-              <FormNovo perfis={perfis} onConcluir={concluir} onErro={tratarErro} />
-            )}
-            {modo.tipo === 'editar' && (
-              <FormEditar
-                key={modo.conta.id}
-                conta={modo.conta}
-                propria={modo.conta.usuario === usuario.usuario}
-                perfis={perfis}
-                onConcluir={concluir}
-                onErro={tratarErro}
-                onCancelar={() => setModo({ tipo: 'novo' })}
-              />
-            )}
-            {modo.tipo === 'senha' && (
-              <FormSenha
-                key={modo.conta.id}
-                conta={modo.conta}
-                onConcluir={concluir}
-                onErro={tratarErro}
-                onCancelar={() => setModo({ tipo: 'novo' })}
-              />
-            )}
-          </div>
         </div>
+
+        {modo?.tipo === 'novo' && (
+          <FormNovo perfis={perfis} onConcluir={concluir} onSessaoExpirada={onSessaoExpirada} onCancelar={() => setModo(null)} />
+        )}
+        {modo?.tipo === 'editar' && (
+          <FormEditar
+            key={modo.conta.id}
+            conta={modo.conta}
+            propria={modo.conta.usuario === usuario.usuario}
+            perfis={perfis}
+            onConcluir={concluir}
+            onSessaoExpirada={onSessaoExpirada}
+            onCancelar={() => setModo(null)}
+          />
+        )}
+        {modo?.tipo === 'senha' && (
+          <FormSenha
+            key={modo.conta.id}
+            conta={modo.conta}
+            onConcluir={concluir}
+            onSessaoExpirada={onSessaoExpirada}
+            onCancelar={() => setModo(null)}
+          />
+        )}
       </main>
       <Rodape />
     </>
@@ -224,7 +227,46 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
 
 interface FormProps {
   onConcluir: (mensagem: string) => void;
-  onErro: (e: unknown, padrao: string) => void;
+  onSessaoExpirada: (mensagem?: string) => void;
+  onCancelar: () => void;
+}
+
+/** Erro de um formulário: 401 encerra a sessão; o resto aparece dentro do modal. */
+function mensagemErro(err: unknown, padrao: string, onSessaoExpirada: (m?: string) => void): string | null {
+  if (err instanceof ErroApi && err.status === 401) {
+    onSessaoExpirada(err.message);
+    return null;
+  }
+  return err instanceof Error ? err.message : padrao;
+}
+
+function Erro({ texto }: { texto: string | null }) {
+  if (!texto) return null;
+  return (
+    <div className="erro" role="alert">
+      <span aria-hidden>⚠️</span>
+      <span>{texto}</span>
+    </div>
+  );
+}
+
+function Acoes({ enviando, desabilitado, rotulo, rotuloEnviando, onCancelar }: {
+  enviando: boolean;
+  desabilitado: boolean;
+  rotulo: string;
+  rotuloEnviando: string;
+  onCancelar: () => void;
+}) {
+  return (
+    <div className="modal__acoes">
+      <button type="button" className="btn" onClick={onCancelar} disabled={enviando}>
+        Cancelar
+      </button>
+      <button className="btn btn--primario" disabled={enviando || desabilitado}>
+        {enviando ? rotuloEnviando : rotulo}
+      </button>
+    </div>
+  );
 }
 
 function SeletorPerfil({
@@ -261,11 +303,12 @@ function SeletorPerfil({
 
 function validarSenha(senha: string, confirmacao: string): string | null {
   if (senha.length < SENHA_MINIMA) return `A senha deve ter pelo menos ${SENHA_MINIMA} caracteres.`;
+  if (new TextEncoder().encode(senha).length > 72) return 'A senha deve ter no máximo 72 caracteres.';
   if (senha !== confirmacao) return 'A confirmação não confere com a senha.';
   return null;
 }
 
-function FormNovo({ perfis, onConcluir, onErro }: FormProps & { perfis: Record<Perfil, string> }) {
+function FormNovo({ perfis, onConcluir, onSessaoExpirada, onCancelar }: FormProps & { perfis: Record<Perfil, string> }) {
   const [usuario, setUsuario] = useState('');
   const [nome, setNome] = useState('');
   const [perfil, setPerfil] = useState<Perfil>('atendimento');
@@ -285,14 +328,13 @@ function FormNovo({ perfis, onConcluir, onErro }: FormProps & { perfis: Record<P
       await api.criarUsuario({ usuario: login, nome: nome.trim(), perfil, senha });
       onConcluir(`Conta "${login}" criada. Informe a senha ao usuário por um canal seguro.`);
     } catch (err) {
-      onErro(err, 'Não foi possível criar a conta.');
-    } finally {
+      setProblema(mensagemErro(err, 'Não foi possível criar a conta.', onSessaoExpirada));
       setEnviando(false);
     }
   }
 
   return (
-    <Cartao titulo="Nova conta" subtitulo="O usuário poderá trocar a senha pela tela de login">
+    <Modal titulo="Novo usuário" subtitulo="O usuário poderá trocar a senha depois, em Alterar senha" onFechar={onCancelar} bloqueado={enviando}>
       <form onSubmit={enviar} noValidate>
         <div className="campo">
           <label htmlFor="conta-usuario">Usuário</label>
@@ -320,15 +362,16 @@ function FormNovo({ perfis, onConcluir, onErro }: FormProps & { perfis: Record<P
           ajuda={`Mínimo de ${SENHA_MINIMA} caracteres.`}
         />
         <CampoSenha id="conta-confirmacao" rotulo="Confirmar senha" valor={confirmacao} onChange={setConfirmacao} autoComplete="new-password" />
-        {problema && <div className="erro" role="alert"><span aria-hidden>⚠️</span><span>{problema}</span></div>}
-        <button
-          className="btn btn--primario btn--bloco"
-          disabled={enviando || !usuario.trim() || !nome.trim() || !senha || !confirmacao}
-        >
-          {enviando ? 'Criando…' : 'Criar conta'}
-        </button>
+        <Erro texto={problema} />
+        <Acoes
+          enviando={enviando}
+          desabilitado={!usuario.trim() || !nome.trim() || !senha || !confirmacao}
+          rotulo="Criar conta"
+          rotuloEnviando="Criando…"
+          onCancelar={onCancelar}
+        />
       </form>
-    </Cartao>
+    </Modal>
   );
 }
 
@@ -337,11 +380,12 @@ function FormEditar({
   propria,
   perfis,
   onConcluir,
-  onErro,
+  onSessaoExpirada,
   onCancelar,
-}: FormProps & { conta: Conta; propria: boolean; perfis: Record<Perfil, string>; onCancelar: () => void }) {
+}: FormProps & { conta: Conta; propria: boolean; perfis: Record<Perfil, string> }) {
   const [nome, setNome] = useState(conta.nome);
   const [perfil, setPerfil] = useState<Perfil>(conta.perfil);
+  const [problema, setProblema] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
   const mudou = nome.trim() !== conta.nome || perfil !== conta.perfil;
@@ -359,33 +403,34 @@ function FormEditar({
           (dados.perfil ? ' As sessões abertas dela foram encerradas.' : ''),
       );
     } catch (err) {
-      onErro(err, 'Não foi possível salvar as alterações.');
-    } finally {
+      setProblema(mensagemErro(err, 'Não foi possível salvar as alterações.', onSessaoExpirada));
       setEnviando(false);
     }
   }
 
   return (
-    <Cartao titulo={`Editar "${conta.usuario}"`} subtitulo="O nome de usuário não pode ser alterado">
+    <Modal titulo={`Editar "${conta.usuario}"`} subtitulo="O nome de usuário não pode ser alterado" onFechar={onCancelar} bloqueado={enviando}>
       <form onSubmit={enviar} noValidate>
         <div className="campo">
           <label htmlFor="editar-nome">Nome</label>
-          <input id="editar-nome" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} autoFocus required />
+          <input id="editar-nome" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} required />
         </div>
         <SeletorPerfil valor={perfil} onChange={setPerfil} perfis={perfis} desabilitado={propria} />
         {propria && <p className="campo__ajuda">Você não pode alterar o próprio perfil.</p>}
-        <button className="btn btn--primario btn--bloco" disabled={enviando || !mudou || nome.trim().length < 2}>
-          {enviando ? 'Salvando…' : 'Salvar alterações'}
-        </button>
-        <button type="button" className="login__link" onClick={onCancelar} disabled={enviando}>
-          Cancelar
-        </button>
+        <Erro texto={problema} />
+        <Acoes
+          enviando={enviando}
+          desabilitado={!mudou || nome.trim().length < 2}
+          rotulo="Salvar alterações"
+          rotuloEnviando="Salvando…"
+          onCancelar={onCancelar}
+        />
       </form>
-    </Cartao>
+    </Modal>
   );
 }
 
-function FormSenha({ conta, onConcluir, onErro, onCancelar }: FormProps & { conta: Conta; onCancelar: () => void }) {
+function FormSenha({ conta, onConcluir, onSessaoExpirada, onCancelar }: FormProps & { conta: Conta }) {
   const [senha, setSenha] = useState('');
   const [confirmacao, setConfirmacao] = useState('');
   const [problema, setProblema] = useState<string | null>(null);
@@ -401,14 +446,13 @@ function FormSenha({ conta, onConcluir, onErro, onCancelar }: FormProps & { cont
       await api.redefinirSenha(conta.id, senha);
       onConcluir(`Senha de "${conta.usuario}" redefinida. As sessões abertas dela foram encerradas.`);
     } catch (err) {
-      onErro(err, 'Não foi possível redefinir a senha.');
-    } finally {
+      setProblema(mensagemErro(err, 'Não foi possível redefinir a senha.', onSessaoExpirada));
       setEnviando(false);
     }
   }
 
   return (
-    <Cartao titulo={`Redefinir senha de "${conta.usuario}"`} subtitulo={conta.nome}>
+    <Modal titulo={`Redefinir senha de "${conta.usuario}"`} subtitulo={conta.nome} onFechar={onCancelar} bloqueado={enviando}>
       <form onSubmit={enviar} noValidate>
         <CampoSenha
           id="redef-senha"
@@ -416,18 +460,12 @@ function FormSenha({ conta, onConcluir, onErro, onCancelar }: FormProps & { cont
           valor={senha}
           onChange={setSenha}
           autoComplete="new-password"
-          autoFocus
-          ajuda={`Mínimo de ${SENHA_MINIMA} caracteres.`}
+          ajuda={`Mínimo de ${SENHA_MINIMA} caracteres. As sessões abertas desta conta serão encerradas.`}
         />
         <CampoSenha id="redef-confirmacao" rotulo="Confirmar nova senha" valor={confirmacao} onChange={setConfirmacao} autoComplete="new-password" />
-        {problema && <div className="erro" role="alert"><span aria-hidden>⚠️</span><span>{problema}</span></div>}
-        <button className="btn btn--primario btn--bloco" disabled={enviando || !senha || !confirmacao}>
-          {enviando ? 'Salvando…' : 'Redefinir senha'}
-        </button>
-        <button type="button" className="login__link" onClick={onCancelar} disabled={enviando}>
-          Cancelar
-        </button>
+        <Erro texto={problema} />
+        <Acoes enviando={enviando} desabilitado={!senha || !confirmacao} rotulo="Redefinir senha" rotuloEnviando="Salvando…" onCancelar={onCancelar} />
       </form>
-    </Cartao>
+    </Modal>
   );
 }

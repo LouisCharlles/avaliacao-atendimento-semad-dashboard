@@ -1,12 +1,13 @@
 import type { Usuario } from '../lib/tipos';
 import logoBranco from '../assets/logos/semad-branco-horizontal.png';
 
-export type Pagina = 'painel' | 'usuarios';
+export type Pagina = 'painel' | 'usuarios' | 'auditoria';
 
 interface Props {
   usuario: Usuario;
   pagina: Pagina;
   onNavegar: (p: Pagina) => void;
+  onAlterarSenha: () => void;
   onSair: () => void;
 }
 
@@ -19,7 +20,7 @@ function iniciais(nome: string) {
     .join('');
 }
 
-export default function Cabecalho({ usuario, pagina, onNavegar, onSair }: Props) {
+export default function Cabecalho({ usuario, pagina, onNavegar, onAlterarSenha, onSair }: Props) {
   const admin = usuario.perfil === 'administrador';
   return (
     <header className="cabecalho">
@@ -38,6 +39,9 @@ export default function Cabecalho({ usuario, pagina, onNavegar, onSair }: Props)
             <button aria-current={pagina === 'usuarios' ? 'page' : undefined} onClick={() => onNavegar('usuarios')}>
               Usuários
             </button>
+            <button aria-current={pagina === 'auditoria' ? 'page' : undefined} onClick={() => onNavegar('auditoria')}>
+              Auditoria
+            </button>
           </nav>
         )}
         <div className="cabecalho__espaco" />
@@ -47,6 +51,9 @@ export default function Cabecalho({ usuario, pagina, onNavegar, onSair }: Props)
             <div className="usuario__nome">{usuario.nome}</div>
             <div className="usuario__perfil">Perfil: {usuario.perfilRotulo}</div>
           </div>
+          <button className="btn btn--fantasma" onClick={onAlterarSenha} aria-haspopup="dialog">
+            Alterar senha
+          </button>
           <button className="btn btn--fantasma" onClick={onSair}>Sair</button>
         </div>
       </div>

@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { config } from './config.js';
 import { pool } from './db.js';
 import { authRouter } from './routes/auth.js';
+import { auditoriaRouter } from './routes/auditoria.js';
 import { avaliacoesRouter } from './routes/avaliacoes.js';
 import { painelRouter } from './routes/painel.js';
 import { usuariosRouter } from './routes/usuarios.js';
@@ -44,6 +45,7 @@ export function criarApp() {
   app.use('/api/avaliacoes', avaliacoesRouter);
   app.use('/api/painel', painelRouter);
   app.use('/api/usuarios', usuariosRouter);
+  app.use('/api/auditoria', auditoriaRouter);
 
   app.use('/api', (req, res) => res.status(404).json({ erro: 'Rota não encontrada.' }));
 

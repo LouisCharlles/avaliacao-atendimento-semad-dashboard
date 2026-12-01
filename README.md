@@ -39,7 +39,7 @@ docker compose up -d --build
 
 - Dashboard: `http://IP-DO-SERVIDOR:8080`. A mesma URL serve aos dois perfis: sem sessão aparece o login.
 - No primeiro start são criados o banco, as tabelas, os 24 setores e os dois usuários.
-- As senhas do `.env` (`ATENDIMENTO_PASSWORD`, `ASSESSORIA_PASSWORD`) só são lidas no primeiro start e ficam gravadas **apenas como hash bcrypt** (custo 12). O próprio usuário pode trocar a senha pelo link **Trocar senha** na tela de login (pede a senha atual; mínimo de 6 caracteres). Para redefinir sem saber a senha atual:
+- As senhas do `.env` (`ATENDIMENTO_PASSWORD`, `ASSESSORIA_PASSWORD`) só são lidas no primeiro start e ficam gravadas **apenas como hash bcrypt** (custo 12). O próprio usuário pode trocar a senha de dois jeitos, sempre informando a senha atual (mínimo de 6 caracteres): pelo link **Trocar senha** na tela de login, ou já logado, pelo botão **Alterar senha** no cabeçalho, que abre um modal (qualquer perfil). Logado, a sessão em uso continua aberta e as sessões da conta em outros computadores são encerradas; 5 tentativas com a senha atual errada bloqueiam a troca por 15 minutos, e cada troca fica registrada em `auditoria_usuarios` (ação `trocar_propria_senha`). Para redefinir sem saber a senha atual:
 
 ```bash
 docker compose exec api npm run set-password -- atendimento
@@ -48,7 +48,9 @@ docker compose exec api npm run set-password -- assessoria
 
 ### Administrador (desenvolvedor)
 
-O perfil **Administrador** vê o painel e tem a página **Usuários** (no cabeçalho), onde cria contas, edita nome e perfil, desativa/reativa e redefine senhas. Contas não são excluídas: desativar bloqueia o acesso e preserva o histórico. O primeiro administrador é criado no servidor (a senha é pedida no terminal, duas vezes):
+O perfil **Administrador** vê o painel e tem as páginas **Usuários** e **Auditoria** (no cabeçalho). Em **Usuários** ele cria contas (botão **Novo usuário**, no canto superior direito da tabela), edita nome e perfil, desativa/reativa e redefine senhas; os formulários abrem em modal.
+
+A **Auditoria** (`/auditoria`) mostra, em abas: **tentativas de login** (sucesso/falha, IP, inclusive senha atual errada na troca de senha), **ações em contas** (quem fez o quê em qual conta, com o "de → para" de nome, perfil e situação) e **sessões de uso** (início, fim, tempo de uso, como terminou, IP e navegador). Filtros por período e por usuário, atalho **só falhas/alertas** (logins que falharam; senha redefinida, perfil alterado ou conta desativada; sessões revogadas) e exportação em Excel dos registros filtrados (até 50 mil linhas). A tela pagina de 50 em 50. Contas não são excluídas: desativar bloqueia o acesso e preserva o histórico. O primeiro administrador é criado no servidor (a senha é pedida no terminal, duas vezes):
 
 ```bash
 docker compose exec api npm run criar-admin -- <usuario> "Nome completo"
@@ -81,7 +83,9 @@ O totem precisa de dois valores deste servidor:
 - **Exportar:**
   - **PDF:** relatório com cabeçalho da SEMAD, indicadores, gráficos, tabelas e comentários.
   - **Excel:** abas Resumo, Por pergunta, Por setor, Evolução diária e Respostas (todas as respostas individuais).
-- **Atualização:** os dados se renovam sozinhos a cada 2 minutos.
+- **Endereços:** `/` (painel) e `/usuarios` (administrador), sem `#`; links antigos com `#` continuam funcionando. Todo login abre o painel; recarregar a página (F5) mantém a página atual.
+- **Tempo real:** o painel consulta a cada 10 s se chegou avaliação nova (`/api/painel/marcador`, consulta leve) e recarrega os dados na hora; a renovação completa a cada 2 minutos continua como reserva. Só consulta com a aba visível.
+- **Versão nova:** cada build publica `/version.json`. Os navegadores abertos verificam a cada minuto e recarregam sozinhos quando sai uma versão nova (mantendo a sessão e a página). Se a pessoa estiver preenchendo algo, aparece o aviso **Há uma nova versão do painel** com o botão **Atualizar agora**.
 
 **Índice de satisfação** = % de respostas "Excelente/Bom" (na P4, "Muito satisfatório/Satisfatório"). No ranking por setor, considera as perguntas 2 a 4. Setores com menos de 10 avaliações aparecem em tom mais claro, porque o percentual ainda é pouco representativo.
 
@@ -116,11 +120,15 @@ cd dashboard && npm install && npm run dev                           # http://lo
 | POST | `/api/avaliacoes/lote` | totem (`X-Totem-Key`) |
 | POST | `/api/auth/login` · `/api/auth/logout` | público |
 | GET | `/api/auth/me` | sessão |
+| POST | `/api/auth/minha-senha` | sessão (troca da própria senha: `senhaAtual`, `novaSenha`) |
 | GET | `/api/painel?inicio=AAAA-MM-DD&fim=AAAA-MM-DD&setor=SIGLA` | sessão |
 | GET | `/api/painel/exportar/excel?…` | sessão |
+| GET | `/api/painel/marcador` | sessão (muda quando chega avaliação nova) |
 | GET | `/api/painel/respostas?…` | sessão |
 | GET · POST | `/api/usuarios` | administrador (listar · criar) |
 | PATCH | `/api/usuarios/:id` | administrador (nome, perfil, ativo) |
+| GET | `/api/auditoria?tipo=login\|contas\|sessoes&inicio&fim&usuario&alertas=1&pagina` | administrador |
+| GET | `/api/auditoria/exportar/excel?…` | administrador (mesmos filtros) |
 | POST | `/api/usuarios/:id/senha` | administrador (redefinir senha) |
 
 Corpo esperado em `POST /api/avaliacoes`:
