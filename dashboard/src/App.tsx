@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './lib/api';
+import { api, ErroApi } from './lib/api';
 import type { Usuario } from './lib/tipos';
 import {
   abaRecarregada,
@@ -32,6 +32,7 @@ export default function App() {
   const [verificando, setVerificando] = useState(true);
   const [pagina, setPagina] = useState<Pagina>(paginaDaUrl);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [semConexao, setSemConexao] = useState(false);
   const logado = useRef(false);
   logado.current = usuario !== null;
   // Outra aba avisou que entrou enquanto esta ainda verificava: não encerrar a sessão.
@@ -64,13 +65,26 @@ export default function App() {
         if (!cancelado) setVerificando(false);
         return;
       }
-      try {
-        const r = await api.sessao();
-        if (!cancelado) entrar(r.usuario);
-      } catch {
-        if (!cancelado) sair();
-      } finally {
-        if (!cancelado) setVerificando(false);
+      // Só um 401 tira a aba da sessão. Falha de rede ou do servidor (API reiniciando) mantém a
+      // marca e tenta de novo, para um F5 durante a queda não encerrar uma sessão válida.
+      while (!cancelado) {
+        try {
+          const r = await api.sessao();
+          if (!cancelado) entrar(r.usuario);
+          break;
+        } catch (e) {
+          if (cancelado) return;
+          if (e instanceof ErroApi && e.status === 401) {
+            sair();
+            break;
+          }
+          setSemConexao(true);
+          await new Promise((r) => setTimeout(r, 5_000));
+        }
+      }
+      if (!cancelado) {
+        setSemConexao(false);
+        setVerificando(false);
       }
     })();
     return () => {
@@ -123,7 +137,7 @@ export default function App() {
     return (
       <div className="carregando">
         <div className="spinner" aria-hidden />
-        <span>Verificando sessão…</span>
+        <span>{semConexao ? 'Servidor indisponível. Tentando reconectar…' : 'Verificando sessão…'}</span>
       </div>
     );
   }

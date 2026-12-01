@@ -4,7 +4,19 @@ import { config } from '../config.js';
 import { query } from '../db.js';
 import { encerrarSessao, encerrarVencidas, marcarFalhaBanco, registrarSinal } from '../services/sessoes.js';
 
-export const COOKIE_SESSAO = 'semad_sessao';
+// Cookies não separam porta nem esquema: sem nomes distintos, http://IP:8080 e https://IP (proxy)
+// dividiriam a mesma sessão, embora as abas de um não enxerguem as do outro (localStorage,
+// BroadcastChannel e Web Locks são por origem). Cada esquema tem o seu cookie.
+const COOKIE_HTTP = 'semad_sessao';
+const COOKIE_HTTPS = 'semad_sessao_https';
+
+export function nomeCookie(req) {
+  return req.secure ? COOKIE_HTTPS : COOKIE_HTTP;
+}
+
+export function limparCookie(req, res) {
+  res.clearCookie(nomeCookie(req), { path: '/' });
+}
 
 export function emitirToken(usuario, sessaoId) {
   return jwt.sign(
@@ -21,10 +33,10 @@ export function emitirToken(usuario, sessaoId) {
   );
 }
 
-export function opcoesCookie() {
+export function opcoesCookie(req) {
   return {
     httpOnly: true,
-    secure: config.cookieSecure,
+    secure: config.cookieSecure || req.secure,
     sameSite: 'strict',
     path: '/',
     // Sem maxAge: cookie de sessão, descartado quando o navegador é fechado. O fim da sessão
@@ -32,8 +44,8 @@ export function opcoesCookie() {
   };
 }
 
-function sessaoInvalida(res, mensagem) {
-  res.clearCookie(COOKIE_SESSAO, { path: '/' });
+function sessaoInvalida(req, res, mensagem) {
+  limparCookie(req, res);
   return res.status(401).json({ erro: mensagem });
 }
 
@@ -46,7 +58,7 @@ const MENSAGEM_ENCERRADA = {
 
 /** Lê o token do cookie sem exigir que a sessão ainda seja válida (usado no logout). */
 export function lerToken(req) {
-  const token = req.cookies?.[COOKIE_SESSAO];
+  const token = req.cookies?.[nomeCookie(req)];
   if (!token) return null;
   try {
     return jwt.verify(token, config.jwtSecret, { issuer: 'semad-avaliacao', ignoreExpiration: true });
@@ -64,7 +76,7 @@ export function lerToken(req) {
  * (sinal periódico da aba sem interação e atualização automática do painel).
  */
 export async function exigirSessao(req, res, next) {
-  const token = req.cookies?.[COOKIE_SESSAO];
+  const token = req.cookies?.[nomeCookie(req)];
   if (!token) return res.status(401).json({ erro: 'Sessão não encontrada. Faça login.' });
   let payload;
   try {
@@ -75,11 +87,11 @@ export async function exigirSessao(req, res, next) {
     if (typeof antigo?.sid === 'string' && UUID.test(antigo.sid)) {
       await encerrarSessao(antigo.sid, 'expirada').catch(() => undefined);
     }
-    return sessaoInvalida(res, 'Sessão expirada. Faça login novamente.');
+    return sessaoInvalida(req, res, 'Sessão expirada. Faça login novamente.');
   }
   // Tokens emitidos antes do controle de sessões não têm "sid": exigem novo login.
   if (typeof payload.sid !== 'string' || !UUID.test(payload.sid)) {
-    return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
+    return sessaoInvalida(req, res, 'Sessão encerrada. Faça login novamente.');
   }
   try {
     // Registra primeiro o sinal/atividade desta requisição e só então confere os prazos.
@@ -93,14 +105,14 @@ export async function exigirSessao(req, res, next) {
     );
     const u = rows[0];
     if (!u || String(u.id) !== payload.sub) {
-      return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
+      return sessaoInvalida(req, res, 'Sessão encerrada. Faça login novamente.');
     }
     if (u.encerrada_em) {
-      return sessaoInvalida(res, MENSAGEM_ENCERRADA[u.motivo] ?? 'Sessão encerrada. Faça login novamente.');
+      return sessaoInvalida(req, res, MENSAGEM_ENCERRADA[u.motivo] ?? 'Sessão encerrada. Faça login novamente.');
     }
     if (!u.ativo || u.sessao_versao !== (payload.sv ?? 0)) {
       await encerrarSessao(payload.sid, 'revogada');
-      return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
+      return sessaoInvalida(req, res, 'Sessão encerrada. Faça login novamente.');
     }
     req.sessaoId = payload.sid;
     req.usuario = { id: u.id, usuario: u.usuario, nome: u.nome, perfil: u.perfil };

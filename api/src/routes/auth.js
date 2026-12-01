@@ -4,7 +4,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { pool, query } from '../db.js';
-import { COOKIE_SESSAO, emitirToken, exigirSessao, lerToken, opcoesCookie } from '../middleware/auth.js';
+import { emitirToken, exigirSessao, lerToken, limparCookie, nomeCookie, opcoesCookie } from '../middleware/auth.js';
 import { criarSessao, encerrarSessao, encerrarSessoesDoUsuario } from '../services/sessoes.js';
 import { PERFIS } from '../domain.js';
 
@@ -66,7 +66,7 @@ authRouter.post('/login', limiteLogin, async (req, res, next) => {
 
     await query('UPDATE usuarios SET ultimo_login_em = now() WHERE id = $1', [u.id]);
     const sessaoId = await criarSessao(u.id, req);
-    res.cookie(COOKIE_SESSAO, emitirToken(u, sessaoId), opcoesCookie());
+    res.cookie(nomeCookie(req), emitirToken(u, sessaoId), opcoesCookie(req));
     return res.json({ usuario: publico(u) });
   } catch (err) {
     return next(err);
@@ -119,7 +119,7 @@ authRouter.post('/trocar-senha', limiteLogin, async (req, res, next) => {
     } finally {
       cliente.release();
     }
-    res.clearCookie(COOKIE_SESSAO, { path: '/' });
+    limparCookie(req, res);
     return res.status(204).end();
   } catch (err) {
     return next(err);
@@ -138,7 +138,7 @@ authRouter.post('/logout', async (req, res, next) => {
         if (err.code !== '22P02') throw err;
       });
     }
-    res.clearCookie(COOKIE_SESSAO, { path: '/' });
+    limparCookie(req, res);
     return res.status(204).end();
   } catch (err) {
     return next(err);
