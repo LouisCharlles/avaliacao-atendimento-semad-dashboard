@@ -44,18 +44,29 @@ interface Props {
   exportar: React.ReactNode;
 }
 
-export default function BarraFiltros({ filtros, preset, onChange, exportar }: Props) {
+export interface Intervalo {
+  inicio: string;
+  fim: string;
+}
+
+/** Botões de período (Hoje, 7 dias…) e as datas do "Personalizado". Usado no painel e na auditoria. */
+export function SeletorPeriodo({
+  intervalo,
+  preset,
+  onChange,
+}: {
+  intervalo: Intervalo;
+  preset: Preset;
+  onChange: (i: Intervalo, p: Preset) => void;
+}) {
   return (
-    <div className="filtros" data-export-ignorar>
+    <>
       <div className="segmentado" role="group" aria-label="Período">
         {PRESETS.map((p) => (
           <button
             key={p.id}
             aria-pressed={preset === p.id}
-            onClick={() => {
-              const i = intervaloDoPreset(p.id);
-              onChange(i ? { ...filtros, ...i } : filtros, p.id);
-            }}
+            onClick={() => onChange(intervaloDoPreset(p.id) ?? intervalo, p.id)}
           >
             {p.rotulo}
           </button>
@@ -68,22 +79,34 @@ export default function BarraFiltros({ filtros, preset, onChange, exportar }: Pr
           <input
             id="inicio"
             type="date"
-            value={filtros.inicio}
-            max={filtros.fim}
-            onChange={(e) => e.target.value && onChange({ ...filtros, inicio: e.target.value }, 'personalizado')}
+            value={intervalo.inicio}
+            max={intervalo.fim}
+            onChange={(e) => e.target.value && onChange({ ...intervalo, inicio: e.target.value }, 'personalizado')}
           />
           <span>até</span>
           <label className="sr-only" htmlFor="fim">Data final</label>
           <input
             id="fim"
             type="date"
-            value={filtros.fim}
-            min={filtros.inicio}
+            value={intervalo.fim}
+            min={intervalo.inicio}
             max={hojeIso()}
-            onChange={(e) => e.target.value && onChange({ ...filtros, fim: e.target.value }, 'personalizado')}
+            onChange={(e) => e.target.value && onChange({ ...intervalo, fim: e.target.value }, 'personalizado')}
           />
         </div>
       )}
+    </>
+  );
+}
+
+export default function BarraFiltros({ filtros, preset, onChange, exportar }: Props) {
+  return (
+    <div className="filtros" data-export-ignorar>
+      <SeletorPeriodo
+        intervalo={filtros}
+        preset={preset}
+        onChange={(i, p) => onChange({ ...filtros, inicio: i.inicio, fim: i.fim }, p)}
+      />
 
       <label className="sr-only" htmlFor="setor">Setor responsável</label>
       <select

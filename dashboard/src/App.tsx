@@ -14,15 +14,29 @@ import { useSinalSessao } from './lib/useSinalSessao';
 import Login from './paginas/Login';
 import PainelPagina from './paginas/Painel';
 import UsuariosPagina from './paginas/Usuarios';
-import MinhaSenhaPagina from './paginas/MinhaSenha';
+import AuditoriaPagina from './paginas/Auditoria';
+import ModalSenha from './components/ModalSenha';
+import { useNovaVersao } from './lib/useNovaVersao';
 import Cabecalho, { type Pagina } from './components/Cabecalho';
 
-const HASH_PAGINA: Record<Pagina, string> = { painel: '', usuarios: 'usuarios', senha: 'minha-senha' };
+// Endereços sem "#": /, /usuarios e /auditoria. O nginx devolve o app para qualquer caminho
+// (try_files), então recarregar (F5) mantém a página.
+const CAMINHO: Record<Pagina, string> = { painel: '/', usuarios: '/usuarios', auditoria: '/auditoria' };
+// Páginas exclusivas do administrador.
+const SO_ADMIN: Pagina[] = ['usuarios', 'auditoria'];
 
 function paginaDaUrl(): Pagina {
+  // Compatibilidade com links antigos (#usuarios, #minha-senha): troca pelo endereço novo.
   const hash = window.location.hash.replace(/^#/, '');
-  const achada = (Object.keys(HASH_PAGINA) as Pagina[]).find((p) => HASH_PAGINA[p] && HASH_PAGINA[p] === hash);
-  return achada ?? 'painel';
+  if (hash) window.history.replaceState(null, '', hash === 'usuarios' ? CAMINHO.usuarios : CAMINHO.painel);
+  const caminho = window.location.pathname.replace(/\/+$/, '') || '/';
+  return (Object.keys(CAMINHO) as Pagina[]).find((p) => CAMINHO[p] === caminho) ?? 'painel';
+}
+
+function irPara(p: Pagina, substituir = false) {
+  if (window.location.pathname === CAMINHO[p] && !window.location.search && !window.location.hash) return;
+  if (substituir) window.history.replaceState(null, '', CAMINHO[p]);
+  else window.history.pushState(null, '', CAMINHO[p]);
 }
 
 /**
@@ -38,6 +52,9 @@ export default function App() {
   const [pagina, setPagina] = useState<Pagina>(paginaDaUrl);
   const [aviso, setAviso] = useState<string | null>(null);
   const [semConexao, setSemConexao] = useState(false);
+  const [modalSenha, setModalSenha] = useState(false);
+  const [confirmacao, setConfirmacao] = useState<string | null>(null);
+  const novaVersao = useNovaVersao();
   const logado = useRef(false);
   logado.current = usuario !== null;
   // Outra aba avisou que entrou enquanto esta ainda verificava: não encerrar a sessão.
@@ -50,6 +67,7 @@ export default function App() {
   }, []);
 
   const sair = useCallback((mensagem: string | null = null) => {
+    setModalSenha(false);
     desmarcarAba();
     setAviso(mensagem);
     setUsuario(null);
@@ -118,12 +136,12 @@ export default function App() {
 
   useEffect(() => {
     const aoMudar = () => setPagina(paginaDaUrl());
-    window.addEventListener('hashchange', aoMudar);
-    return () => window.removeEventListener('hashchange', aoMudar);
+    window.addEventListener('popstate', aoMudar);
+    return () => window.removeEventListener('popstate', aoMudar);
   }, []);
 
   const navegar = useCallback((p: Pagina) => {
-    window.location.hash = HASH_PAGINA[p];
+    irPara(p);
     setPagina(p);
   }, []);
 
@@ -138,6 +156,27 @@ export default function App() {
 
   useSinalSessao(usuario !== null, sessaoExpirada);
 
+  // Perfil sem acesso a uma página de administrador (/usuarios, /auditoria): a tela já mostra o
+  // painel (ver "atual" abaixo); aqui só corrige o endereço.
+  useEffect(() => {
+    if (usuario && usuario.perfil !== 'administrador' && SO_ADMIN.includes(pagina)) irPara('painel', true);
+  }, [usuario, pagina]);
+
+  useEffect(() => {
+    if (!confirmacao) return;
+    const t = setTimeout(() => setConfirmacao(null), 6_000);
+    return () => clearTimeout(t);
+  }, [confirmacao]);
+
+  const avisoVersao = novaVersao.pendente && (
+    <div className="aviso-versao" role="status">
+      <span>Há uma nova versão do painel.</span>
+      <button className="btn btn--pequeno" onClick={novaVersao.atualizar}>
+        Atualizar agora
+      </button>
+    </div>
+  );
+
   if (verificando) {
     return (
       <div className="carregando">
@@ -149,19 +188,25 @@ export default function App() {
 
   if (!usuario) {
     return (
-      <Login
-        aviso={aviso}
-        onEntrar={(u) => {
-          entrar(u);
-          avisarEntrada();
-        }}
-      />
+      <>
+        <Login
+          aviso={aviso}
+          onEntrar={(u) => {
+            // Todo login começa no painel, qualquer que seja o endereço aberto antes.
+            irPara('painel', true);
+            setPagina('painel');
+            entrar(u);
+            avisarEntrada();
+          }}
+        />
+        {avisoVersao}
+      </>
     );
   }
 
   const admin = usuario.perfil === 'administrador';
-  // "Usuários" é só do administrador; "Minha senha" é de todos os perfis.
-  const atual: Pagina = pagina === 'usuarios' && !admin ? 'painel' : pagina;
+  // "Usuários" e "Auditoria" são só do administrador: os outros perfis veem o painel.
+  const atual: Pagina = admin || !SO_ADMIN.includes(pagina) ? pagina : 'painel';
 
   return (
     <>
@@ -169,6 +214,7 @@ export default function App() {
         usuario={usuario}
         pagina={atual}
         onNavegar={navegar}
+        onAlterarSenha={() => setModalSenha(true)}
         onSair={async () => {
           await api.logout().catch(() => undefined);
           sair();
@@ -177,11 +223,32 @@ export default function App() {
       />
       {atual === 'usuarios' ? (
         <UsuariosPagina usuario={usuario} onSessaoExpirada={sessaoExpirada} />
-      ) : atual === 'senha' ? (
-        <MinhaSenhaPagina usuario={usuario} onSessaoExpirada={sessaoExpirada} onVoltar={() => navegar('painel')} />
+      ) : atual === 'auditoria' ? (
+        <AuditoriaPagina onSessaoExpirada={sessaoExpirada} />
       ) : (
         <PainelPagina usuario={usuario} onSessaoExpirada={sessaoExpirada} />
       )}
+      {modalSenha && (
+        <ModalSenha
+          usuario={usuario}
+          onFechar={() => setModalSenha(false)}
+          onConcluido={() => {
+            setModalSenha(false);
+            setConfirmacao('Senha alterada. Use a nova senha no próximo login.');
+          }}
+          onSessaoExpirada={sessaoExpirada}
+        />
+      )}
+      {confirmacao && (
+        <div className="confirmacao" role="status">
+          <span aria-hidden>✅</span>
+          <span>{confirmacao}</span>
+          <button className="confirmacao__fechar" onClick={() => setConfirmacao(null)} aria-label="Fechar aviso">
+            ×
+          </button>
+        </div>
+      )}
+      {avisoVersao}
     </>
   );
 }

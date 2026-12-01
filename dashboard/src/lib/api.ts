@@ -1,4 +1,4 @@
-import type { Conta, Filtros, Painel, Perfil, ResumoSessoes, Usuario } from './tipos';
+import type { Conta, Filtros, FiltrosAuditoria, Painel, Perfil, RespostaAuditoria, ResumoSessoes, Usuario } from './tipos';
 
 // Requisições automáticas (sem ação do usuário) não contam como atividade da sessão.
 const PASSIVO = { 'X-Sinal': 'passivo' };
@@ -37,6 +37,23 @@ export function paramsFiltros(f: Filtros): string {
   return p.toString();
 }
 
+export function paramsAuditoria(f: FiltrosAuditoria): string {
+  const p = new URLSearchParams({ tipo: f.tipo, inicio: f.inicio, fim: f.fim, pagina: String(f.pagina) });
+  if (f.usuario) p.set('usuario', f.usuario);
+  if (f.alertas) p.set('alertas', '1');
+  return p.toString();
+}
+
+async function baixar(caminho: string, nomePadrao: string, erroPadrao: string): Promise<void> {
+  const res = await fetch(`${BASE}${caminho}`, { credentials: 'include' });
+  if (!res.ok) {
+    const corpo = await res.json().catch(() => ({}));
+    throw new ErroApi(res.status, corpo.erro ?? erroPadrao);
+  }
+  const nome = res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] ?? nomePadrao;
+  baixarBlob(await res.blob(), nome);
+}
+
 export const api = {
   login: (usuario: string, senha: string) =>
     requisicao<{ usuario: Usuario }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ usuario, senha }) }),
@@ -55,6 +72,7 @@ export const api = {
       method: 'POST',
       headers: { 'X-Sinal': houveInteracao ? 'ativo' : 'passivo' },
     }),
+  marcadorDados: () => requisicao<{ marcador: string }>('/api/painel/marcador', { headers: PASSIVO }),
   painel: (f: Filtros, automatico = false) =>
     requisicao<Painel>(`/api/painel?${paramsFiltros(f)}`, automatico ? { headers: PASSIVO } : undefined),
 
@@ -67,16 +85,13 @@ export const api = {
   redefinirSenha: (id: number, senha: string) =>
     requisicao<void>(`/api/usuarios/${id}/senha`, { method: 'POST', body: JSON.stringify({ senha }) }),
 
-  async baixarExcel(f: Filtros): Promise<void> {
-    const res = await fetch(`${BASE}/api/painel/exportar/excel?${paramsFiltros(f)}`, { credentials: 'include' });
-    if (!res.ok) {
-      const corpo = await res.json().catch(() => ({}));
-      throw new ErroApi(res.status, corpo.erro ?? 'Falha ao gerar o Excel.');
-    }
-    const nome =
-      res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] ?? 'avaliacao-atendimento.xlsx';
-    baixarBlob(await res.blob(), nome);
-  },
+  baixarExcel: (f: Filtros) =>
+    baixar(`/api/painel/exportar/excel?${paramsFiltros(f)}`, 'avaliacao-atendimento.xlsx', 'Falha ao gerar o Excel.'),
+
+  // Auditoria (somente administrador).
+  auditoria: (f: FiltrosAuditoria) => requisicao<RespostaAuditoria>(`/api/auditoria?${paramsAuditoria(f)}`),
+  baixarExcelAuditoria: (f: FiltrosAuditoria) =>
+    baixar(`/api/auditoria/exportar/excel?${paramsAuditoria(f)}`, 'auditoria.xlsx', 'Falha ao gerar o Excel.'),
 };
 
 export function baixarBlob(blob: Blob, nome: string) {

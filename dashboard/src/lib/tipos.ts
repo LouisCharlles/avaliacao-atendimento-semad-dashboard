@@ -99,3 +99,59 @@ export interface Painel {
   porSetor: SetorResumo[];
   comentarios: Comentario[];
 }
+
+// ---------- Auditoria (administrador)
+export type TipoAuditoria = 'login' | 'contas' | 'sessoes';
+
+export interface FiltrosAuditoria {
+  tipo: TipoAuditoria;
+  inicio: string;
+  fim: string;
+  usuario: string | null;
+  alertas: boolean;
+  pagina: number;
+}
+
+export interface RegistroLogin {
+  id: number;
+  em: string;
+  usuario: string;
+  nome: string | null;
+  sucesso: boolean;
+  ip: string | null;
+}
+
+export interface RegistroConta {
+  id: number;
+  em: string;
+  ator: string;
+  acao: string;
+  acaoRotulo: string;
+  alvo: string;
+  detalhes: string;
+  ip: string | null;
+}
+
+export interface RegistroSessao {
+  id: string;
+  usuario: string;
+  nome: string;
+  ip: string | null;
+  navegador: string;
+  navegadorCompleto: string | null;
+  iniciadaEm: string;
+  encerradaEm: string | null;
+  motivo: string | null;
+  motivoRotulo: string | null;
+  usoSegundos: number;
+}
+
+export interface RespostaAuditoria {
+  filtros: Omit<FiltrosAuditoria, 'pagina'>;
+  pagina: number;
+  porPagina: number;
+  total: number;
+  contagens: Record<TipoAuditoria, { total: number; alertas: number }>;
+  usuarios: { usuario: string; nome: string }[];
+  itens: (RegistroLogin | RegistroConta | RegistroSessao)[];
+}

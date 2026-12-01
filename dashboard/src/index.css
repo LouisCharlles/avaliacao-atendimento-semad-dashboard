@@ -59,9 +59,16 @@ button { cursor: pointer; }
   width: min(420px, 100%);
   background: var(--superficie);
   border-radius: 16px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
   overflow: hidden;
+  /* Moldura clara + brilho: separa o cartão (topo azul) do fundo azul da página. */
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 0 0 6px rgba(255, 255, 255, 0.07),
+    0 0 48px 6px rgba(120, 190, 255, 0.30),
+    0 24px 60px rgba(0, 0, 0, 0.35);
 }
+/* Topo do cartão um tom acima do fundo, para o logo não "afundar" no azul da página. */
+.login__topo { background: linear-gradient(180deg, #175a8c, var(--marca-azul-escuro)); }
 .login__topo { background: var(--marca-azul-escuro); padding: 28px 32px 24px; text-align: center; }
 .login__topo img { width: 100%; max-width: 300px; height: auto; display: block; margin: 0 auto; }
 .login__faixa { height: 4px; background: linear-gradient(90deg, #f6c33b, #9cc24a 30%, #2bb3a3 60%, #2f8fd8); }
@@ -291,10 +298,63 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .exportando .grade { align-items: start; }
 .exportando .grade > * { grid-column: span 12; }
 
-/* ---------- Minha senha (todos os perfis) ---------- */
-.minha-senha { max-width: 480px; }
-.btn--fantasma[aria-current='page'] { background: rgba(255, 255, 255, 0.16); }
+/* ---------- Modal "Alterar senha" (todos os perfis) ---------- */
+.modal {
+  padding: 0; border: 0; border-radius: var(--raio, 14px); width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px); overflow: auto; background: #fff; color: inherit;
+  box-shadow: 0 24px 60px rgba(9, 30, 56, 0.35);
+}
+.modal::backdrop { background: rgba(9, 30, 56, 0.55); }
+.modal[open] { animation: modal-entra .16s ease-out; }
+@keyframes modal-entra { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+.modal__caixa { padding: 22px 24px 20px; }
+.modal__topo { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.modal__topo > div { flex: 1; }
+.modal__topo h2 { font-family: var(--fonte-titulo); font-size: 20px; margin: 0; }
+.modal__topo p { margin: 4px 0 0; color: var(--tinta-2); font-size: 13px; }
+.modal__fechar {
+  width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent;
+  font-size: 22px; line-height: 1; color: var(--tinta-3); cursor: pointer;
+}
+.modal__fechar:hover { background: var(--superficie-2); color: inherit; }
+.modal__acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.modal__acoes .btn { height: 42px; }
+
+/* Avisos flutuantes: confirmação (some sozinha) e nova versão do painel */
+.confirmacao, .aviso-versao {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 50;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px);
+  padding: 10px 12px 10px 14px; border-radius: 10px; font-size: 13.5px;
+  box-shadow: 0 10px 30px rgba(9, 30, 56, 0.18);
+}
+.confirmacao { top: 84px; background: #e7f6ec; color: #1b5e33; border: 1px solid #b7e1c4; }
+.confirmacao__fechar { border: 0; background: transparent; font-size: 18px; line-height: 1; color: inherit; cursor: pointer; padding: 0 4px; }
+.aviso-versao { bottom: 20px; background: #fff7e0; color: #6b4e00; border: 1px solid #f3dc9b; }
 @media (max-width: 720px) {
-  .usuario { gap: 6px; }
+  /* Logo, menu e usuário não cabem numa linha: quebra, com o bloco do usuário à direita. */
+  .cabecalho__in { flex-wrap: wrap; gap: 10px 12px; padding-top: 10px; padding-bottom: 10px; }
+  .cabecalho__logo { height: 32px; }
+  .usuario { gap: 6px; margin-left: auto; }
   .usuario .btn--fantasma { padding: 0 10px; font-size: 12.5px; }
 }
+
+/* ---------- Auditoria (administrador) ---------- */
+.abas { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--linha); margin-bottom: 14px; }
+.abas button {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border: 0;
+  border-bottom: 3px solid transparent; background: transparent; color: var(--tinta-2);
+  font-weight: 600; font-size: 14px; cursor: pointer; margin-bottom: -1px;
+}
+.abas button:hover { color: var(--tinta); }
+.abas button[aria-selected='true'] { color: var(--marca-azul-escuro); border-bottom-color: var(--marca-azul-escuro); }
+.abas__contagem { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--superficie-2); border: 1px solid var(--linha); color: var(--tinta-2); }
+.abas__alerta { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: #fdecea; border: 1px solid #f5c2bd; color: #8c1d18; }
+.marcar { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--tinta-2); cursor: pointer; user-select: none; }
+.marcar input { width: 16px; height: 16px; accent-color: var(--marca-azul-escuro); }
+.linha--alerta td { background: #fff6f5; }
+.nowrap { white-space: nowrap; }
+.carregando-tabela { opacity: .55; transition: opacity .15s; }
+.paginacao { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 14px; font-size: 13px; color: var(--tinta-2); }
+
+#aud-usuario { min-width: 0; width: 230px; }
+@media (max-width: 720px) { #aud-usuario { width: 100%; } }

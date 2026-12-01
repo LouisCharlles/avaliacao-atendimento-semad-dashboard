@@ -15,7 +15,9 @@ import GraficoEvolucao from '../charts/GraficoEvolucao';
 import GraficoHorario from '../charts/GraficoHorario';
 import GraficoSetores from '../charts/GraficoSetores';
 
+// Renovação completa periódica (reserva) e consulta rápida que detecta avaliações novas.
 const ATUALIZAR_A_CADA_MS = 2 * 60 * 1000;
+const VERIFICAR_NOVAS_A_CADA_MS = 10 * 1000;
 
 interface Props {
   usuario: Usuario;
@@ -52,6 +54,32 @@ export default function PainelPagina({ usuario, onSessaoExpirada }: Props) {
     return () => clearInterval(t);
   }, [filtros, carregar]);
 
+  // Tempo real: quando chega avaliação nova do totem, recarrega em até ~10 s. Só com a aba visível.
+  const marcador = useRef<string | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    async function verificar() {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const { marcador: atual } = await api.marcadorDados();
+        if (!ativo) return;
+        if (marcador.current !== null && atual !== marcador.current) carregar(filtros, true);
+        marcador.current = atual;
+      } catch (e) {
+        if (ativo && e instanceof ErroApi && e.status === 401) onSessaoExpirada(e.message);
+        // Falha passageira (rede, API reiniciando): tenta de novo no próximo ciclo.
+      }
+    }
+    verificar();
+    const t = setInterval(verificar, VERIFICAR_NOVAS_A_CADA_MS);
+    document.addEventListener('visibilitychange', verificar);
+    return () => {
+      ativo = false;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', verificar);
+    };
+  }, [filtros, carregar, onSessaoExpirada]);
+
   async function exportar(tipo: 'pdf' | 'excel') {
     if (!painel || !raiz.current) return;
     setExportando(tipo === 'pdf' ? 'Gerando PDF…' : 'Gerando Excel…');
@@ -84,7 +112,7 @@ export default function PainelPagina({ usuario, onSessaoExpirada }: Props) {
           </div>
           {atualizadoEm && (
             <span className="atualizado">
-              <span className="ponto" aria-hidden /> Atualizado às {horaBr(atualizadoEm)} · atualiza a cada 2 min
+              <span className="ponto" aria-hidden /> Atualizado às {horaBr(atualizadoEm)} · em tempo real
             </span>
           )}
         </div>

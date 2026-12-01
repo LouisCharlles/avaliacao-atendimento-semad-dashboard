@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { ZodError } from 'zod';
+import { query } from '../db.js';
 import { exigirSessao } from '../middleware/auth.js';
 import { listarRespostas, obterPainel } from '../services/estatisticas.js';
 import { gerarExcel } from '../services/excel.js';
@@ -12,6 +13,18 @@ function tratarFiltroInvalido(err, res, next) {
   if (err instanceof ZodError) return res.status(400).json({ erro: 'Filtros inválidos.' });
   return next(err);
 }
+
+// Marcador das avaliações: muda sempre que chega uma avaliação nova. O painel consulta a cada
+// poucos segundos (consulta leve, só no índice da chave primária) e recarrega os dados quando muda.
+painelRouter.get('/marcador', async (req, res, next) => {
+  try {
+    const { rows } = await query('SELECT COALESCE(max(id), 0) AS ultimo, count(*) AS total FROM avaliacoes');
+    res.set('Cache-Control', 'no-store');
+    res.json({ marcador: `${rows[0].ultimo}-${rows[0].total}` });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // Dados agregados do dashboard.
 painelRouter.get('/', async (req, res, next) => {
