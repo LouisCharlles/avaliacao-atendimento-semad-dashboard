@@ -2,6 +2,7 @@ import { config } from './config.js';
 import { criarApp } from './app.js';
 import { migrar } from './db/migrate.js';
 import { pool } from './db.js';
+import { iniciarVarredura } from './services/sessoes.js';
 
 async function aguardarBanco(tentativas = 20) {
   for (let i = 1; i <= tentativas; i += 1) {
@@ -18,6 +19,8 @@ async function aguardarBanco(tentativas = 20) {
 
 await aguardarBanco();
 await migrar();
+
+iniciarVarredura();
 
 const app = criarApp();
 const server = app.listen(config.porta, () => {

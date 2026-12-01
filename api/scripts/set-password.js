@@ -32,7 +32,17 @@ if (!senha || senha.length < 6) {
 }
 
 const hash = await bcrypt.hash(senha, config.bcryptCusto);
-const { rowCount } = await pool.query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE usuario = $2', [hash, usuario]);
+const { rows, rowCount } = await pool.query(
+  'UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE usuario = $2 RETURNING id',
+  [hash, usuario],
+);
+// Encerra as sessões que estavam abertas com a senha anterior.
+if (rowCount) {
+  await pool.query(
+    "UPDATE sessoes SET encerrada_em = now(), motivo = 'revogada' WHERE usuario_id = $1 AND encerrada_em IS NULL",
+    [rows[0].id],
+  );
+}
 await pool.end();
 if (!rowCount) {
   console.error(`\nUsuário "${usuario}" não encontrado.`);

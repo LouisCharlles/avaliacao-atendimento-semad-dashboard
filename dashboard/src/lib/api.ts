@@ -1,4 +1,7 @@
-import type { Conta, Filtros, Painel, Perfil, Usuario } from './tipos';
+import type { Conta, Filtros, Painel, Perfil, ResumoSessoes, Usuario } from './tipos';
+
+// Requisições automáticas (sem ação do usuário) não contam como atividade da sessão.
+const PASSIVO = { 'X-Sinal': 'passivo' };
 
 // Em produção o dashboard é servido pelo nginx na mesma origem da API (/api).
 const BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
@@ -42,12 +45,19 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ usuario, senhaAtual, novaSenha }),
     }),
-  logout: () => requisicao<void>('/api/auth/logout', { method: 'POST' }),
-  sessao: () => requisicao<{ usuario: Usuario }>('/api/auth/me'),
-  painel: (f: Filtros) => requisicao<Painel>(`/api/painel?${paramsFiltros(f)}`),
+  logout: (motivo?: 'aba_fechada') =>
+    requisicao<void>('/api/auth/logout', { method: 'POST', body: JSON.stringify(motivo ? { motivo } : {}) }),
+  sessao: () => requisicao<{ usuario: Usuario }>('/api/auth/me', { headers: PASSIVO }),
+  sinal: (houveInteracao: boolean) =>
+    requisicao<void>('/api/auth/sinal', {
+      method: 'POST',
+      headers: { 'X-Sinal': houveInteracao ? 'ativo' : 'passivo' },
+    }),
+  painel: (f: Filtros, automatico = false) =>
+    requisicao<Painel>(`/api/painel?${paramsFiltros(f)}`, automatico ? { headers: PASSIVO } : undefined),
 
   // Gestão de contas (somente administrador).
-  usuarios: () => requisicao<{ usuarios: Conta[]; perfis: Record<Perfil, string> }>('/api/usuarios'),
+  usuarios: () => requisicao<{ usuarios: Conta[]; perfis: Record<Perfil, string>; resumoSessoes: ResumoSessoes }>('/api/usuarios'),
   criarUsuario: (dados: { usuario: string; nome: string; perfil: Perfil; senha: string }) =>
     requisicao<{ usuario: Conta }>('/api/usuarios', { method: 'POST', body: JSON.stringify(dados) }),
   editarUsuario: (id: number, dados: { nome?: string; perfil?: Perfil; ativo?: boolean }) =>

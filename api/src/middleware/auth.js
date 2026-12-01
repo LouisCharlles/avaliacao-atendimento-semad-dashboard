@@ -2,13 +2,15 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db.js';
+import { encerrarSessao, encerrarVencidas, registrarSinal } from '../services/sessoes.js';
 
 export const COOKIE_SESSAO = 'semad_sessao';
 
-export function emitirToken(usuario) {
+export function emitirToken(usuario, sessaoId) {
   return jwt.sign(
     {
       sub: String(usuario.id),
+      sid: sessaoId,
       usuario: usuario.usuario,
       nome: usuario.nome,
       perfil: usuario.perfil,
@@ -25,7 +27,8 @@ export function opcoesCookie() {
     secure: config.cookieSecure,
     sameSite: 'strict',
     path: '/',
-    maxAge: 8 * 60 * 60 * 1000,
+    // Sem maxAge: cookie de sessão, descartado quando o navegador é fechado. O fim da sessão
+    // ao fechar a aba é tratado pelo painel (sinal periódico) e pela tabela de sessões.
   };
 }
 
@@ -34,10 +37,31 @@ function sessaoInvalida(res, mensagem) {
   return res.status(401).json({ erro: mensagem });
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const MENSAGEM_ENCERRADA = {
+  inatividade: 'Sessão encerrada por inatividade. Faça login novamente.',
+  expirada: 'Sessão expirada. Faça login novamente.',
+};
+
+/** Lê o token do cookie sem exigir que a sessão ainda seja válida (usado no logout). */
+export function lerToken(req) {
+  const token = req.cookies?.[COOKIE_SESSAO];
+  if (!token) return null;
+  try {
+    return jwt.verify(token, config.jwtSecret, { issuer: 'semad-avaliacao', ignoreExpiration: true });
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Exige sessão válida. Além da assinatura do token, confere no banco se a conta continua ativa
- * e se a sessão não foi revogada (troca de senha, de perfil ou desativação), e usa o perfil atual
- * do banco, não o gravado no token.
+ * Exige sessão válida. Além da assinatura do token, confere no banco se a sessão continua aberta
+ * (não houve logout, aba fechada, inatividade nem expiração), se a conta continua ativa e se a
+ * sessão não foi revogada (troca de senha, de perfil ou desativação). Usa o perfil atual do banco.
+ *
+ * Toda requisição conta como atividade do usuário, exceto as marcadas com "X-Sinal: passivo"
+ * (sinal periódico da aba sem interação e atualização automática do painel).
  */
 export async function exigirSessao(req, res, next) {
   const token = req.cookies?.[COOKIE_SESSAO];
@@ -48,16 +72,31 @@ export async function exigirSessao(req, res, next) {
   } catch {
     return sessaoInvalida(res, 'Sessão expirada. Faça login novamente.');
   }
+  // Tokens emitidos antes do controle de sessões não têm "sid": exigem novo login.
+  if (typeof payload.sid !== 'string' || !UUID.test(payload.sid)) {
+    return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
+  }
   try {
+    await encerrarVencidas(payload.sid);
     const { rows } = await query(
-      'SELECT id, usuario, nome, perfil, sessao_versao FROM usuarios WHERE id = $1 AND ativo',
-      [Number(payload.sub)],
+      `SELECT u.id, u.usuario, u.nome, u.perfil, u.ativo, u.sessao_versao, s.encerrada_em, s.motivo
+         FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
+        WHERE s.id = $1`,
+      [payload.sid],
     );
     const u = rows[0];
-    // Tokens emitidos antes desta versão não têm "sv": valem como versão 0.
-    if (!u || u.sessao_versao !== (payload.sv ?? 0)) {
+    if (!u || String(u.id) !== payload.sub) {
       return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
     }
+    if (u.encerrada_em) {
+      return sessaoInvalida(res, MENSAGEM_ENCERRADA[u.motivo] ?? 'Sessão encerrada. Faça login novamente.');
+    }
+    if (!u.ativo || u.sessao_versao !== (payload.sv ?? 0)) {
+      await encerrarSessao(payload.sid, 'revogada');
+      return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
+    }
+    await registrarSinal(payload.sid, req.get('x-sinal') !== 'passivo');
+    req.sessaoId = payload.sid;
     req.usuario = { id: u.id, usuario: u.usuario, nome: u.nome, perfil: u.perfil };
     return next();
   } catch (err) {

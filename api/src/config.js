@@ -16,6 +16,10 @@ export const config = {
   databaseUrl: obrigatorio('DATABASE_URL'),
   jwtSecret: obrigatorio('JWT_SECRET'),
   jwtExpiracao: process.env.JWT_EXPIRES_IN ?? '8h',
+  // Sessões do painel (em segundos): duração máxima, inatividade e tempo sem sinal da aba.
+  sessaoMaximaS: Number(process.env.SESSION_MAX_HOURS ?? 8) * 3600,
+  sessaoInatividadeS: Number(process.env.SESSION_IDLE_MINUTES ?? 30) * 60,
+  sessaoSemSinalS: Number(process.env.SESSION_HEARTBEAT_TIMEOUT_SECONDS ?? 300),
   // Em produção atrás de HTTPS, defina COOKIE_SECURE=true.
   cookieSecure: process.env.COOKIE_SECURE === 'true',
   // Chave compartilhada que o app do totem envia no cabeçalho X-Totem-Key.

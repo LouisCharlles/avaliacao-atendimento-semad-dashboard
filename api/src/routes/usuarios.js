@@ -7,6 +7,7 @@ import { pool, query } from '../db.js';
 import { exigirAdmin, exigirSessao } from '../middleware/auth.js';
 import { PERFIS } from '../domain.js';
 import { novaSenhaSchema } from './auth.js';
+import { encerrarSessoesDoUsuario, encerrarVencidas } from '../services/sessoes.js';
 
 export const usuariosRouter = Router();
 
@@ -48,6 +49,11 @@ function publico(u) {
     ativo: u.ativo,
     criadoEm: u.criado_em,
     ultimoLoginEm: u.ultimo_login_em,
+    sessoes: u.sessoes_30d === undefined ? undefined : {
+      quantidade: u.sessoes_30d,
+      usoMedioSegundos: u.uso_medio_s === null ? null : Math.round(Number(u.uso_medio_s)),
+      online: Boolean(u.online),
+    },
   };
 }
 
@@ -86,11 +92,40 @@ function auditar(cliente, req, acao, alvo, detalhes = null) {
   );
 }
 
-// Lista todas as contas (ativas primeiro).
+// Tempo de uso de uma sessão encerrada: do login até a última interação do usuário.
+const USO = 'extract(epoch FROM s.ultima_atividade_em - s.iniciada_em)';
+const JANELA = "s.iniciada_em >= now() - interval '30 days'";
+
+// Lista todas as contas (ativas primeiro), com as estatísticas de sessão dos últimos 30 dias.
 usuariosRouter.get('/', async (req, res, next) => {
   try {
-    const { rows } = await query(`SELECT ${COLUNAS} FROM usuarios ORDER BY ativo DESC, usuario`);
-    res.json({ usuarios: rows.map(publico), perfis: PERFIS });
+    await encerrarVencidas();
+    const { rows } = await query(
+      `SELECT u.id, u.usuario, u.nome, u.perfil, u.ativo, u.criado_em, u.ultimo_login_em,
+              st.sessoes_30d, st.uso_medio_s, st.online
+         FROM usuarios u
+         LEFT JOIN LATERAL (
+           SELECT count(*) FILTER (WHERE s.encerrada_em IS NOT NULL AND ${JANELA})::int AS sessoes_30d,
+                  avg(${USO}) FILTER (WHERE s.encerrada_em IS NOT NULL AND ${JANELA}) AS uso_medio_s,
+                  bool_or(s.encerrada_em IS NULL) AS online
+             FROM sessoes s WHERE s.usuario_id = u.id
+         ) st ON true
+        ORDER BY u.ativo DESC, u.usuario`,
+    );
+    const resumo = (
+      await query(
+        `SELECT count(*)::int AS quantidade, avg(${USO}) AS uso_medio_s
+           FROM sessoes s WHERE s.encerrada_em IS NOT NULL AND ${JANELA}`,
+      )
+    ).rows[0];
+    res.json({
+      usuarios: rows.map(publico),
+      perfis: PERFIS,
+      resumoSessoes: {
+        quantidade: resumo.quantidade,
+        usoMedioSegundos: resumo.uso_medio_s === null ? null : Math.round(Number(resumo.uso_medio_s)),
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -156,6 +191,7 @@ usuariosRouter.patch('/:id', async (req, res, next) => {
        WHERE id = $5 RETURNING ${COLUNAS}`,
       [novo.nome, novo.perfil, novo.ativo, revoga ? 1 : 0, atual.id],
     );
+    if (revoga) await encerrarSessoesDoUsuario(atual.id, cliente);
 
     const detalhes = {};
     for (const campo of ['nome', 'perfil', 'ativo']) {
@@ -184,6 +220,7 @@ usuariosRouter.post('/:id/senha', async (req, res, next) => {
       [hash, id.data],
     );
     if (!rows[0]) throw new ErroHttp(404, 'Usuário não encontrado.');
+    await encerrarSessoesDoUsuario(id.data, cliente);
     await auditar(cliente, req, 'redefinir_senha', rows[0].usuario);
     return true;
   });

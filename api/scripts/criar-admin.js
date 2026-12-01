@@ -55,8 +55,13 @@ const { rows } = await pool.query(
    ON CONFLICT (usuario) DO UPDATE
      SET perfil = 'administrador', ativo = TRUE, senha_hash = EXCLUDED.senha_hash,
          sessao_versao = usuarios.sessao_versao + 1
-   RETURNING (xmax = 0) AS criado`,
+   RETURNING id, (xmax = 0) AS criado`,
   [usuario, nome, hash],
+);
+// A senha mudou: encerra as sessões que estavam abertas com a senha anterior.
+await pool.query(
+  "UPDATE sessoes SET encerrada_em = now(), motivo = 'revogada' WHERE usuario_id = $1 AND encerrada_em IS NULL",
+  [rows[0].id],
 );
 await pool.query(
   "INSERT INTO auditoria_usuarios (ator, acao, alvo, detalhes) VALUES ('(terminal)', $1, $2, $3)",

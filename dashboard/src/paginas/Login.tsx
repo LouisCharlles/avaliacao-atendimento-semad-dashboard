@@ -9,7 +9,7 @@ const SENHA_MINIMA = 6;
 
 type Modo = 'entrar' | 'trocar';
 
-export default function Login({ onEntrar }: { onEntrar: (u: Usuario) => void }) {
+export default function Login({ onEntrar, aviso = null }: { onEntrar: (u: Usuario) => void; aviso?: string | null }) {
   const [modo, setModo] = useState<Modo>('entrar');
   const [usuario, setUsuario] = useState('');
   const [sucesso, setSucesso] = useState<string | null>(null);
@@ -27,6 +27,7 @@ export default function Login({ onEntrar }: { onEntrar: (u: Usuario) => void }) 
               usuario={usuario}
               setUsuario={setUsuario}
               sucesso={sucesso}
+              aviso={aviso}
               onEntrar={onEntrar}
               onTrocarSenha={() => {
                 setSucesso(null);
@@ -74,12 +75,14 @@ function FormEntrar({
   usuario,
   setUsuario,
   sucesso,
+  aviso,
   onEntrar,
   onTrocarSenha,
 }: {
   usuario: string;
   setUsuario: (v: string) => void;
   sucesso: string | null;
+  aviso: string | null;
   onEntrar: (u: Usuario) => void;
   onTrocarSenha: () => void;
 }) {
@@ -107,6 +110,7 @@ function FormEntrar({
       <h1>Painel de Avaliação do Atendimento</h1>
       <p className="sub">Acesso restrito às equipes de Atendimento e Assessoria Técnica.</p>
 
+      {aviso && !erro && !sucesso && <div className="aviso" role="status">{aviso}</div>}
       <Mensagens erro={erro} sucesso={sucesso} />
 
       <div className="campo">
