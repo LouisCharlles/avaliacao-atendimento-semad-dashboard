@@ -45,6 +45,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ usuario, senhaAtual, novaSenha }),
     }),
+  alterarMinhaSenha: (senhaAtual: string, novaSenha: string) =>
+    requisicao<void>('/api/auth/minha-senha', { method: 'POST', body: JSON.stringify({ senhaAtual, novaSenha }) }),
   logout: (motivo?: 'aba_fechada') =>
     requisicao<void>('/api/auth/logout', { method: 'POST', body: JSON.stringify(motivo ? { motivo } : {}) }),
   sessao: () => requisicao<{ usuario: Usuario }>('/api/auth/me', { headers: PASSIVO }),

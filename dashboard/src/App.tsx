@@ -14,10 +14,15 @@ import { useSinalSessao } from './lib/useSinalSessao';
 import Login from './paginas/Login';
 import PainelPagina from './paginas/Painel';
 import UsuariosPagina from './paginas/Usuarios';
+import MinhaSenhaPagina from './paginas/MinhaSenha';
 import Cabecalho, { type Pagina } from './components/Cabecalho';
 
+const HASH_PAGINA: Record<Pagina, string> = { painel: '', usuarios: 'usuarios', senha: 'minha-senha' };
+
 function paginaDaUrl(): Pagina {
-  return window.location.hash === '#usuarios' ? 'usuarios' : 'painel';
+  const hash = window.location.hash.replace(/^#/, '');
+  const achada = (Object.keys(HASH_PAGINA) as Pagina[]).find((p) => HASH_PAGINA[p] && HASH_PAGINA[p] === hash);
+  return achada ?? 'painel';
 }
 
 /**
@@ -118,7 +123,7 @@ export default function App() {
   }, []);
 
   const navegar = useCallback((p: Pagina) => {
-    window.location.hash = p === 'usuarios' ? 'usuarios' : '';
+    window.location.hash = HASH_PAGINA[p];
     setPagina(p);
   }, []);
 
@@ -155,7 +160,8 @@ export default function App() {
   }
 
   const admin = usuario.perfil === 'administrador';
-  const atual: Pagina = admin ? pagina : 'painel';
+  // "Usuários" é só do administrador; "Minha senha" é de todos os perfis.
+  const atual: Pagina = pagina === 'usuarios' && !admin ? 'painel' : pagina;
 
   return (
     <>
@@ -171,6 +177,8 @@ export default function App() {
       />
       {atual === 'usuarios' ? (
         <UsuariosPagina usuario={usuario} onSessaoExpirada={sessaoExpirada} />
+      ) : atual === 'senha' ? (
+        <MinhaSenhaPagina usuario={usuario} onSessaoExpirada={sessaoExpirada} onVoltar={() => navegar('painel')} />
       ) : (
         <PainelPagina usuario={usuario} onSessaoExpirada={sessaoExpirada} />
       )}

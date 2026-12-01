@@ -290,3 +290,11 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .conteudo.exportando { width: 960px; max-width: 960px; margin-left: 0; }
 .exportando .grade { align-items: start; }
 .exportando .grade > * { grid-column: span 12; }
+
+/* ---------- Minha senha (todos os perfis) ---------- */
+.minha-senha { max-width: 480px; }
+.btn--fantasma[aria-current='page'] { background: rgba(255, 255, 255, 0.16); }
+@media (max-width: 720px) {
+  .usuario { gap: 6px; }
+  .usuario .btn--fantasma { padding: 0 10px; font-size: 12.5px; }
+}

@@ -39,7 +39,7 @@ docker compose up -d --build
 
 - Dashboard: `http://IP-DO-SERVIDOR:8080`. A mesma URL serve aos dois perfis: sem sessão aparece o login.
 - No primeiro start são criados o banco, as tabelas, os 24 setores e os dois usuários.
-- As senhas do `.env` (`ATENDIMENTO_PASSWORD`, `ASSESSORIA_PASSWORD`) só são lidas no primeiro start e ficam gravadas **apenas como hash bcrypt** (custo 12). O próprio usuário pode trocar a senha pelo link **Trocar senha** na tela de login (pede a senha atual; mínimo de 6 caracteres). Para redefinir sem saber a senha atual:
+- As senhas do `.env` (`ATENDIMENTO_PASSWORD`, `ASSESSORIA_PASSWORD`) só são lidas no primeiro start e ficam gravadas **apenas como hash bcrypt** (custo 12). O próprio usuário pode trocar a senha de dois jeitos, sempre informando a senha atual (mínimo de 6 caracteres): pelo link **Trocar senha** na tela de login, ou já logado, pelo botão **Alterar senha** no cabeçalho (qualquer perfil). Logado, a sessão em uso continua aberta e as sessões da conta em outros computadores são encerradas; 5 tentativas com a senha atual errada bloqueiam a troca por 15 minutos, e cada troca fica registrada em `auditoria_usuarios` (ação `trocar_propria_senha`). Para redefinir sem saber a senha atual:
 
 ```bash
 docker compose exec api npm run set-password -- atendimento
@@ -116,6 +116,7 @@ cd dashboard && npm install && npm run dev                           # http://lo
 | POST | `/api/avaliacoes/lote` | totem (`X-Totem-Key`) |
 | POST | `/api/auth/login` · `/api/auth/logout` | público |
 | GET | `/api/auth/me` | sessão |
+| POST | `/api/auth/minha-senha` | sessão (troca da própria senha: `senhaAtual`, `novaSenha`) |
 | GET | `/api/painel?inicio=AAAA-MM-DD&fim=AAAA-MM-DD&setor=SIGLA` | sessão |
 | GET | `/api/painel/exportar/excel?…` | sessão |
 | GET | `/api/painel/respostas?…` | sessão |

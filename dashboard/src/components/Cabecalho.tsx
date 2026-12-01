@@ -1,7 +1,7 @@
 import type { Usuario } from '../lib/tipos';
 import logoBranco from '../assets/logos/semad-branco-horizontal.png';
 
-export type Pagina = 'painel' | 'usuarios';
+export type Pagina = 'painel' | 'usuarios' | 'senha';
 
 interface Props {
   usuario: Usuario;
@@ -47,6 +47,13 @@ export default function Cabecalho({ usuario, pagina, onNavegar, onSair }: Props)
             <div className="usuario__nome">{usuario.nome}</div>
             <div className="usuario__perfil">Perfil: {usuario.perfilRotulo}</div>
           </div>
+          <button
+            className="btn btn--fantasma"
+            aria-current={pagina === 'senha' ? 'page' : undefined}
+            onClick={() => onNavegar('senha')}
+          >
+            Alterar senha
+          </button>
           <button className="btn btn--fantasma" onClick={onSair}>Sair</button>
         </div>
       </div>
