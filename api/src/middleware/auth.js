@@ -17,7 +17,7 @@ export function emitirToken(usuario, sessaoId) {
       sv: usuario.sessao_versao ?? 0,
     },
     config.jwtSecret,
-    { expiresIn: config.jwtExpiracao, issuer: 'semad-avaliacao' },
+    { expiresIn: config.sessaoMaximaS, issuer: 'semad-avaliacao' },
   );
 }
 
@@ -61,7 +61,8 @@ export function lerToken(req) {
  * sessão não foi revogada (troca de senha, de perfil ou desativação). Usa o perfil atual do banco.
  *
  * Toda requisição conta como atividade do usuário, exceto as marcadas com "X-Sinal: passivo"
- * (sinal periódico da aba sem interação e atualização automática do painel).
+ * (sinal periódico da aba sem interação e atualização automática do painel) e o aviso de aba
+ * oculta (enviado por sendBeacon, que não permite cabeçalhos).
  */
 export async function exigirSessao(req, res, next) {
   const token = req.cookies?.[COOKIE_SESSAO];
@@ -69,7 +70,12 @@ export async function exigirSessao(req, res, next) {
   let payload;
   try {
     payload = jwt.verify(token, config.jwtSecret, { issuer: 'semad-avaliacao' });
-  } catch {
+  } catch (err) {
+    // Token vencido: registra o fim da sessão (normalmente a varredura já o fez).
+    const antigo = err.name === 'TokenExpiredError' ? lerToken(req) : null;
+    if (typeof antigo?.sid === 'string' && UUID.test(antigo.sid)) {
+      await encerrarSessao(antigo.sid, 'expirada').catch(() => undefined);
+    }
     return sessaoInvalida(res, 'Sessão expirada. Faça login novamente.');
   }
   // Tokens emitidos antes do controle de sessões não têm "sid": exigem novo login.
@@ -95,7 +101,10 @@ export async function exigirSessao(req, res, next) {
       await encerrarSessao(payload.sid, 'revogada');
       return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
     }
-    await registrarSinal(payload.sid, req.get('x-sinal') !== 'passivo');
+    // "?aba=oculta|visivel" vem do sinal da aba; nas demais requisições a situação não muda.
+    const aba = req.query?.aba;
+    const oculta = aba === 'oculta' ? true : aba === 'visivel' ? false : null;
+    await registrarSinal(payload.sid, req.get('x-sinal') !== 'passivo' && aba !== 'oculta', oculta);
     req.sessaoId = payload.sid;
     req.usuario = { id: u.id, usuario: u.usuario, nome: u.nome, perfil: u.perfil };
     return next();

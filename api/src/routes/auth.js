@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { config } from '../config.js';
-import { query } from '../db.js';
+import { pool, query } from '../db.js';
 import { COOKIE_SESSAO, emitirToken, exigirSessao, lerToken, opcoesCookie } from '../middleware/auth.js';
 import { criarSessao, encerrarSessao, encerrarSessoesDoUsuario } from '../services/sessoes.js';
 import { PERFIS } from '../domain.js';
@@ -103,12 +103,22 @@ authRouter.post('/trocar-senha', limiteLogin, async (req, res, next) => {
     }
 
     const hash = await bcrypt.hash(novaSenha, config.bcryptCusto);
-    // Incrementar a versão encerra as sessões abertas com a senha antiga.
-    await query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE id = $2', [
-      hash,
-      u.id,
-    ]);
-    await encerrarSessoesDoUsuario(u.id);
+    // Senha nova e encerramento das sessões abertas com a senha antiga, juntos (transação).
+    const cliente = await pool.connect();
+    try {
+      await cliente.query('BEGIN');
+      await cliente.query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE id = $2', [
+        hash,
+        u.id,
+      ]);
+      await encerrarSessoesDoUsuario(u.id, cliente);
+      await cliente.query('COMMIT');
+    } catch (err) {
+      await cliente.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      cliente.release();
+    }
     res.clearCookie(COOKIE_SESSAO, { path: '/' });
     return res.status(204).end();
   } catch (err) {

@@ -31,6 +31,9 @@ async function requisicao<T>(caminho: string, init?: RequestInit): Promise<T> {
   return corpo as T;
 }
 
+/** Aviso de aba oculta, enviado por navigator.sendBeacon (não conta como atividade). */
+export const urlSinalOculta = `${BASE}/api/auth/sinal?aba=oculta`;
+
 export function paramsFiltros(f: Filtros): string {
   const p = new URLSearchParams({ inicio: f.inicio, fim: f.fim });
   if (f.setor) p.set('setor', f.setor);
@@ -48,8 +51,8 @@ export const api = {
   logout: (motivo?: 'aba_fechada') =>
     requisicao<void>('/api/auth/logout', { method: 'POST', body: JSON.stringify(motivo ? { motivo } : {}) }),
   sessao: () => requisicao<{ usuario: Usuario }>('/api/auth/me', { headers: PASSIVO }),
-  sinal: (houveInteracao: boolean) =>
-    requisicao<void>('/api/auth/sinal', {
+  sinal: (houveInteracao: boolean, abaOculta: boolean) =>
+    requisicao<void>(`/api/auth/sinal?aba=${abaOculta ? 'oculta' : 'visivel'}`, {
       method: 'POST',
       headers: { 'X-Sinal': houveInteracao ? 'ativo' : 'passivo' },
     }),

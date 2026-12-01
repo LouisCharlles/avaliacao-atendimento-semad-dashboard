@@ -5,6 +5,10 @@ import { query } from '../db.js';
 
 export const MOTIVOS = ['logout', 'aba_fechada', 'inatividade', 'expirada', 'revogada'];
 
+// Enquanto a API esteve fora do ar nenhuma aba conseguiu dar sinal: o prazo sem sinal só conta
+// a partir do início deste processo.
+const INICIO_PROCESSO = new Date();
+
 export async function criarSessao(usuarioId, req) {
   const id = crypto.randomUUID();
   await query('INSERT INTO sessoes (id, usuario_id, ip, navegador) VALUES ($1, $2, $3, $4)', [
@@ -22,23 +26,27 @@ export async function criarSessao(usuarioId, req) {
  * fim da duração máxima.
  */
 export function encerrarVencidas(sessaoId = null, executor = { query }) {
+  // $2: prazo sem sinal (aba visível; aba oculta usa o de inatividade), $3: inatividade,
+  // $4: duração máxima, $5: início do processo.
+  const semSinal = `GREATEST(ultimo_sinal_em, $5::timestamptz)
+      < now() - make_interval(secs => CASE WHEN aba_oculta THEN GREATEST($2::int, $3::int) ELSE $2::int END)`;
+  const inativa = 'ultima_atividade_em < now() - make_interval(secs => $3::int)';
+  const expirada = 'iniciada_em < now() - make_interval(secs => $4::int)';
   return executor.query(
     `UPDATE sessoes SET
-       motivo = CASE
-         WHEN ultimo_sinal_em < now() - make_interval(secs => $2) THEN 'aba_fechada'
-         WHEN ultima_atividade_em < now() - make_interval(secs => $3) THEN 'inatividade'
-         ELSE 'expirada' END,
-       encerrada_em = CASE
-         WHEN ultimo_sinal_em < now() - make_interval(secs => $2) THEN ultimo_sinal_em
-         WHEN ultima_atividade_em < now() - make_interval(secs => $3)
-           THEN ultima_atividade_em + make_interval(secs => $3)
-         ELSE iniciada_em + make_interval(secs => $4) END
+       motivo = CASE WHEN ${expirada} AND iniciada_em + make_interval(secs => $4::int) <= ultimo_sinal_em THEN 'expirada'
+                     WHEN ${semSinal} THEN 'aba_fechada'
+                     WHEN ${inativa} THEN 'inatividade'
+                     ELSE 'expirada' END,
+       encerrada_em = CASE WHEN ${expirada} AND iniciada_em + make_interval(secs => $4::int) <= ultimo_sinal_em
+                             THEN iniciada_em + make_interval(secs => $4::int)
+                           WHEN ${semSinal} THEN ultimo_sinal_em
+                           WHEN ${inativa} THEN ultima_atividade_em + make_interval(secs => $3::int)
+                           ELSE iniciada_em + make_interval(secs => $4::int) END
      WHERE encerrada_em IS NULL
        AND ($1::uuid IS NULL OR id = $1::uuid)
-       AND (ultimo_sinal_em < now() - make_interval(secs => $2)
-         OR ultima_atividade_em < now() - make_interval(secs => $3)
-         OR iniciada_em < now() - make_interval(secs => $4))`,
-    [sessaoId, config.sessaoSemSinalS, config.sessaoInatividadeS, config.sessaoMaximaS],
+       AND (${semSinal} OR ${inativa} OR ${expirada})`,
+    [sessaoId, config.sessaoSemSinalS, config.sessaoInatividadeS, config.sessaoMaximaS, INICIO_PROCESSO],
   );
 }
 
@@ -63,17 +71,20 @@ export function encerrarSessoesDoUsuario(usuarioId, executor = { query }) {
 }
 
 /**
- * Registra o sinal da aba e, se houve interação, a atividade. Grava no máximo a cada 15 s
- * por sessão para não escrever no banco a cada requisição.
+ * Registra o sinal da aba e, se houve interação, a atividade (e se a aba está oculta, quando
+ * informado). Grava no máximo a cada 15 s por sessão, salvo mudança de visibilidade, para não
+ * escrever no banco a cada requisição.
  */
-export function registrarSinal(sessaoId, ativo) {
+export function registrarSinal(sessaoId, ativo, oculta = null) {
   return query(
     `UPDATE sessoes SET ultimo_sinal_em = now(),
-       ultima_atividade_em = CASE WHEN $2 THEN now() ELSE ultima_atividade_em END
+       ultima_atividade_em = CASE WHEN $2::boolean THEN now() ELSE ultima_atividade_em END,
+       aba_oculta = COALESCE($3::boolean, aba_oculta)
      WHERE id = $1 AND encerrada_em IS NULL
        AND (ultimo_sinal_em < now() - interval '15 seconds'
-         OR ($2 AND ultima_atividade_em < now() - interval '15 seconds'))`,
-    [sessaoId, ativo],
+         OR ($2::boolean AND ultima_atividade_em < now() - interval '15 seconds')
+         OR ($3::boolean IS NOT NULL AND aba_oculta IS DISTINCT FROM $3::boolean))`,
+    [sessaoId, ativo, oculta],
   );
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './lib/api';
 import type { Usuario } from './lib/tipos';
 import {
-  abaMarcada,
+  abaRecarregada,
   avisarEntrada,
   avisarSaida,
   desmarcarAba,
@@ -50,15 +50,17 @@ export default function App() {
   useEffect(() => {
     let cancelado = false;
     (async () => {
-      if (!abaMarcada()) {
-        if (await outraAbaAberta()) {
-          marcarAba();
-        } else {
-          // Nenhuma aba do painel estava aberta: a sessão anterior acabou ao fechar a última aba.
-          await api.logout('aba_fechada').catch(() => undefined);
-          if (!cancelado) setVerificando(false);
-          return;
-        }
+      if (abaRecarregada()) {
+        marcarAba(); // F5: segura a trava já, antes de conferir a sessão
+      } else if (await outraAbaAberta()) {
+        marcarAba();
+      } else if (!logado.current) {
+        // Nenhuma aba do painel estava aberta: a sessão anterior acabou ao fechar a última aba.
+        // (Se outra aba entrou durante a consulta, "entrou" já trouxe esta aba para a sessão.)
+        desmarcarAba();
+        await api.logout('aba_fechada').catch(() => undefined);
+        if (!cancelado) setVerificando(false);
+        return;
       }
       try {
         const r = await api.sessao();
@@ -77,12 +79,15 @@ export default function App() {
   useEffect(
     () =>
       ouvirAbas({
-        logado: () => logado.current,
         onSaiu: () => sair(),
+        // Outra aba entrou: entra também (ou atualiza a identidade, se outra conta entrou).
         onEntrou: () => {
           api
             .sessao()
-            .then((r) => entrar(r.usuario))
+            .then((r) => {
+              entrar(r.usuario);
+              setVerificando(false);
+            })
             .catch(() => undefined);
         },
       }),
@@ -100,7 +105,13 @@ export default function App() {
     setPagina(p);
   }, []);
 
-  const sessaoExpirada = useCallback((mensagem?: string) => sair(mensagem ?? 'Sua sessão foi encerrada. Faça login novamente.'), [sair]);
+  const sessaoExpirada = useCallback(
+    (mensagem?: string) => {
+      sair(mensagem ?? 'Sua sessão foi encerrada. Faça login novamente.');
+      avisarSaida();
+    },
+    [sair],
+  );
 
   useSinalSessao(usuario !== null, sessaoExpirada);
 

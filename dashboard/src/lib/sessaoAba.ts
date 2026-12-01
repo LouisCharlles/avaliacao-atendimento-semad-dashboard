@@ -1,53 +1,102 @@
 // Liga a sessão às abas abertas do painel.
 //
-// Cada aba marca o sessionStorage após o login (o sessionStorage sobrevive ao F5, mas some
-// quando a aba é fechada). Uma aba nova, sem a marca, pergunta às outras abas pelo
-// BroadcastChannel se alguma está com sessão aberta: se sim, compartilha a sessão; se não,
-// a última aba foi fechada e a sessão é encerrada antes de mostrar o login.
+// - Cada aba logada segura uma trava compartilhada da Web Locks API ("semad-aba"). O navegador
+//   solta a trava quando a aba é fechada e responde à consulta mesmo que a aba esteja ocupada
+//   (gerando PDF) ou recarregando. Navegadores sem Web Locks usam o BroadcastChannel.
+// - O sessionStorage marca a aba logada e guarda a hora em que a página foi descarregada. A marca
+//   só é aceita sem consultar as outras abas num F5 (recarga logo após descarregar). Uma aba
+//   restaurada (Ctrl+Shift+T ou restauração do navegador) passa pela consulta como uma aba nova.
+// - Uma aba sem marca válida, sem nenhuma outra aba do painel aberta, encerra a sessão anterior.
 
 const CHAVE = 'semad_aba';
-const TEMPO_RESPOSTA_MS = 400;
+const CHAVE_SAIDA = 'semad_aba_saida';
+const TRAVA = 'semad-aba';
+const TEMPO_RESPOSTA_MS = 600;
+const RECARGA_MAXIMA_MS = 15_000;
 
 type Mensagem = { tipo: 'alguem-ai' } | { tipo: 'estou-aqui' } | { tipo: 'saiu' } | { tipo: 'entrou' };
 
 const canal: BroadcastChannel | null =
   typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('semad-sessao') : null;
 
-export function abaMarcada(): boolean {
+const travas: LockManager | null = typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : null;
+
+function ler(chave: string): string | null {
   try {
-    return sessionStorage.getItem(CHAVE) === '1';
+    return sessionStorage.getItem(chave);
   } catch {
-    return false;
+    return null;
   }
 }
 
-export function marcarAba() {
+function gravar(chave: string, valor: string | null) {
   try {
-    sessionStorage.setItem(CHAVE, '1');
+    if (valor === null) sessionStorage.removeItem(chave);
+    else sessionStorage.setItem(chave, valor);
   } catch {
     /* sessionStorage indisponível: a aba se comporta como nova a cada carregamento */
   }
 }
 
+// Hora em que a página foi descarregada (F5, fechamento, navegação para outro site).
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => gravar(CHAVE_SAIDA, String(Date.now())));
+}
+
+export function abaMarcada(): boolean {
+  return ler(CHAVE) === '1';
+}
+
+/** A marca vale sem consultar as outras abas? Só num F5: recarga logo depois de descarregar. */
+export function abaRecarregada(): boolean {
+  if (!abaMarcada()) return false;
+  const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+  const saida = Number(ler(CHAVE_SAIDA));
+  return nav?.type === 'reload' && saida > 0 && Date.now() - saida < RECARGA_MAXIMA_MS;
+}
+
+// ---- Trava da aba logada
+let querTrava = false;
+let soltar: (() => void) | null = null;
+
+function segurarTrava() {
+  if (!travas || querTrava) return;
+  querTrava = true;
+  travas
+    .request(TRAVA, { mode: 'shared' }, () =>
+      querTrava ? new Promise<void>((resolver) => (soltar = resolver)) : undefined,
+    )
+    .catch(() => undefined);
+}
+
+function soltarTrava() {
+  querTrava = false;
+  soltar?.();
+  soltar = null;
+}
+
+/** A aba passou a estar logada. */
+export function marcarAba() {
+  gravar(CHAVE, '1');
+  segurarTrava();
+}
+
+/** A aba saiu da sessão. */
 export function desmarcarAba() {
-  try {
-    sessionStorage.removeItem(CHAVE);
-  } catch {
-    /* idem */
-  }
+  gravar(CHAVE, null);
+  soltarTrava();
 }
 
 function enviar(m: Mensagem) {
   canal?.postMessage(m);
 }
 
-/** Avisa as outras abas que o usuário saiu (elas voltam para o login). */
+/** Avisa as outras abas que a sessão acabou (elas voltam para o login). */
 export const avisarSaida = () => enviar({ tipo: 'saiu' });
 /** Avisa as outras abas que o usuário entrou (abas no login entram também). */
 export const avisarEntrada = () => enviar({ tipo: 'entrou' });
 
-/** Pergunta se há outra aba do painel com sessão aberta. */
-export function outraAbaAberta(): Promise<boolean> {
+function perguntarPeloCanal(): Promise<boolean> {
   const c = canal;
   if (!c) return Promise.resolve(false);
   return new Promise((resolver) => {
@@ -66,20 +115,34 @@ export function outraAbaAberta(): Promise<boolean> {
   });
 }
 
+/** Há outra aba do painel com sessão aberta? (Chame antes de esta aba segurar a trava.) */
+export async function outraAbaAberta(): Promise<boolean> {
+  if (travas) {
+    try {
+      const estado = await travas.query();
+      return (estado.held ?? []).some((t) => t.name === TRAVA);
+    } catch {
+      /* cai para o canal */
+    }
+  }
+  return perguntarPeloCanal();
+}
+
 /** Responde às outras abas e reage a login/logout feitos nelas. Retorna a função de limpeza. */
-export function ouvirAbas(opcoes: { logado: () => boolean; onSaiu: () => void; onEntrou: () => void }) {
+export function ouvirAbas(opcoes: { onSaiu: () => void; onEntrou: () => void }) {
   const c = canal;
   if (!c) return () => undefined;
   const aoReceber = (e: MessageEvent<Mensagem>) => {
     switch (e.data?.tipo) {
       case 'alguem-ai':
-        if (opcoes.logado() && abaMarcada()) enviar({ tipo: 'estou-aqui' });
+        // Responde mesmo durante a verificação de um F5 (a marca já vale).
+        if (abaMarcada()) enviar({ tipo: 'estou-aqui' });
         break;
       case 'saiu':
         opcoes.onSaiu();
         break;
       case 'entrou':
-        if (!opcoes.logado()) opcoes.onEntrou();
+        opcoes.onEntrou();
         break;
     }
   };

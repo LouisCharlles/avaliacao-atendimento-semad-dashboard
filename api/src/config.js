@@ -8,6 +8,16 @@ function obrigatorio(nome) {
   return valor;
 }
 
+function positivo(nome, padrao) {
+  const bruto = process.env[nome];
+  if (bruto === undefined || bruto.trim() === '') return padrao;
+  const valor = Number(bruto);
+  if (!Number.isFinite(valor) || valor <= 0) {
+    throw new Error(`Variável de ambiente ${nome} deve ser um número positivo (recebido: "${bruto}").`);
+  }
+  return valor;
+}
+
 const ambiente = process.env.NODE_ENV ?? 'development';
 
 export const config = {
@@ -15,11 +25,11 @@ export const config = {
   porta: Number(process.env.PORT ?? 3000),
   databaseUrl: obrigatorio('DATABASE_URL'),
   jwtSecret: obrigatorio('JWT_SECRET'),
-  jwtExpiracao: process.env.JWT_EXPIRES_IN ?? '8h',
-  // Sessões do painel (em segundos): duração máxima, inatividade e tempo sem sinal da aba.
-  sessaoMaximaS: Number(process.env.SESSION_MAX_HOURS ?? 8) * 3600,
-  sessaoInatividadeS: Number(process.env.SESSION_IDLE_MINUTES ?? 30) * 60,
-  sessaoSemSinalS: Number(process.env.SESSION_HEARTBEAT_TIMEOUT_SECONDS ?? 300),
+  // Sessões do painel (em segundos): duração máxima (também a validade do token), inatividade
+  // e tempo sem sinal da aba visível (aba oculta usa o prazo de inatividade).
+  sessaoMaximaS: Math.round(positivo('SESSION_MAX_HOURS', 8) * 3600),
+  sessaoInatividadeS: Math.round(positivo('SESSION_IDLE_MINUTES', 30) * 60),
+  sessaoSemSinalS: Math.round(positivo('SESSION_HEARTBEAT_TIMEOUT_SECONDS', 300)),
   // Em produção atrás de HTTPS, defina COOKIE_SECURE=true.
   cookieSecure: process.env.COOKIE_SECURE === 'true',
   // Chave compartilhada que o app do totem envia no cabeçalho X-Totem-Key.

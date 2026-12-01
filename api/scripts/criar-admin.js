@@ -50,23 +50,34 @@ if (!senha || senha.length < 6 || Buffer.byteLength(senha, 'utf8') > 72) {
 await migrar();
 
 const hash = await bcrypt.hash(senha, config.bcryptCusto);
-const { rows } = await pool.query(
-  `INSERT INTO usuarios (usuario, nome, perfil, senha_hash) VALUES ($1, $2, 'administrador', $3)
-   ON CONFLICT (usuario) DO UPDATE
-     SET perfil = 'administrador', ativo = TRUE, senha_hash = EXCLUDED.senha_hash,
-         sessao_versao = usuarios.sessao_versao + 1
-   RETURNING id, (xmax = 0) AS criado`,
-  [usuario, nome, hash],
-);
-// A senha mudou: encerra as sessões que estavam abertas com a senha anterior.
-await pool.query(
-  "UPDATE sessoes SET encerrada_em = now(), motivo = 'revogada' WHERE usuario_id = $1 AND encerrada_em IS NULL",
-  [rows[0].id],
-);
-await pool.query(
-  "INSERT INTO auditoria_usuarios (ator, acao, alvo, detalhes) VALUES ('(terminal)', $1, $2, $3)",
-  [rows[0].criado ? 'criar' : 'promover_admin', usuario, { perfil: 'administrador' }],
-);
+// Conta, encerramento das sessões abertas com a senha anterior e auditoria, juntos (transação).
+const cliente = await pool.connect();
+let rows;
+try {
+  await cliente.query('BEGIN');
+  ({ rows } = await cliente.query(
+    `INSERT INTO usuarios (usuario, nome, perfil, senha_hash) VALUES ($1, $2, 'administrador', $3)
+     ON CONFLICT (usuario) DO UPDATE
+       SET perfil = 'administrador', ativo = TRUE, senha_hash = EXCLUDED.senha_hash,
+           sessao_versao = usuarios.sessao_versao + 1
+     RETURNING id, (xmax = 0) AS criado`,
+    [usuario, nome, hash],
+  ));
+  await cliente.query(
+    "UPDATE sessoes SET encerrada_em = now(), motivo = 'revogada' WHERE usuario_id = $1 AND encerrada_em IS NULL",
+    [rows[0].id],
+  );
+  await cliente.query(
+    "INSERT INTO auditoria_usuarios (ator, acao, alvo, detalhes) VALUES ('(terminal)', $1, $2, $3)",
+    [rows[0].criado ? 'criar' : 'promover_admin', usuario, { perfil: 'administrador' }],
+  );
+  await cliente.query('COMMIT');
+} catch (err) {
+  await cliente.query('ROLLBACK').catch(() => undefined);
+  throw err;
+} finally {
+  cliente.release();
+}
 await pool.end();
 console.log(
   rows[0].criado
