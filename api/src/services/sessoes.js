@@ -5,9 +5,14 @@ import { query } from '../db.js';
 
 export const MOTIVOS = ['logout', 'aba_fechada', 'inatividade', 'expirada', 'revogada'];
 
-// Enquanto a API esteve fora do ar nenhuma aba conseguiu dar sinal: o prazo sem sinal só conta
-// a partir do início deste processo.
-const INICIO_PROCESSO = new Date();
+// Enquanto a API ou o banco estiveram fora do ar nenhuma aba conseguiu dar sinal: o prazo sem
+// sinal só conta a partir do início deste processo ou da última falha de acesso ao banco.
+let referenciaSinal = new Date();
+
+/** Registra uma falha de acesso ao banco (o prazo sem sinal recomeça a contar). */
+export function marcarFalhaBanco() {
+  referenciaSinal = new Date();
+}
 
 export async function criarSessao(usuarioId, req) {
   const id = crypto.randomUUID();
@@ -26,27 +31,26 @@ export async function criarSessao(usuarioId, req) {
  * fim da duração máxima.
  */
 export function encerrarVencidas(sessaoId = null, executor = { query }) {
-  // $2: prazo sem sinal (aba visível; aba oculta usa o de inatividade), $3: inatividade,
-  // $4: duração máxima, $5: início do processo.
-  const semSinal = `GREATEST(ultimo_sinal_em, $5::timestamptz)
-      < now() - make_interval(secs => CASE WHEN aba_oculta THEN GREATEST($2::int, $3::int) ELSE $2::int END)`;
+  // $2: prazo sem sinal, $3: inatividade, $4: duração máxima, $5: referência do sinal.
+  const semSinal = 'GREATEST(ultimo_sinal_em, $5::timestamptz) < now() - make_interval(secs => $2::int)';
   const inativa = 'ultima_atividade_em < now() - make_interval(secs => $3::int)';
-  const expirada = 'iniciada_em < now() - make_interval(secs => $4::int)';
+  const fimMaximo = 'iniciada_em + make_interval(secs => $4::int)';
+  // Duração máxima atingida enquanto a aba ainda dava sinal: "expirada" (prioridade).
+  const expirouAntes = `(${fimMaximo} < now() AND ${fimMaximo} <= ultimo_sinal_em)`;
   return executor.query(
     `UPDATE sessoes SET
-       motivo = CASE WHEN ${expirada} AND iniciada_em + make_interval(secs => $4::int) <= ultimo_sinal_em THEN 'expirada'
+       motivo = CASE WHEN ${expirouAntes} THEN 'expirada'
                      WHEN ${semSinal} THEN 'aba_fechada'
                      WHEN ${inativa} THEN 'inatividade'
                      ELSE 'expirada' END,
-       encerrada_em = CASE WHEN ${expirada} AND iniciada_em + make_interval(secs => $4::int) <= ultimo_sinal_em
-                             THEN iniciada_em + make_interval(secs => $4::int)
+       encerrada_em = CASE WHEN ${expirouAntes} THEN ${fimMaximo}
                            WHEN ${semSinal} THEN ultimo_sinal_em
                            WHEN ${inativa} THEN ultima_atividade_em + make_interval(secs => $3::int)
-                           ELSE iniciada_em + make_interval(secs => $4::int) END
+                           ELSE ${fimMaximo} END
      WHERE encerrada_em IS NULL
        AND ($1::uuid IS NULL OR id = $1::uuid)
-       AND (${semSinal} OR ${inativa} OR ${expirada})`,
-    [sessaoId, config.sessaoSemSinalS, config.sessaoInatividadeS, config.sessaoMaximaS, INICIO_PROCESSO],
+       AND (${semSinal} OR ${inativa} OR ${fimMaximo} < now())`,
+    [sessaoId, config.sessaoSemSinalS, config.sessaoInatividadeS, config.sessaoMaximaS, referenciaSinal],
   );
 }
 
@@ -71,27 +75,30 @@ export function encerrarSessoesDoUsuario(usuarioId, executor = { query }) {
 }
 
 /**
- * Registra o sinal da aba e, se houve interação, a atividade (e se a aba está oculta, quando
- * informado). Grava no máximo a cada 15 s por sessão, salvo mudança de visibilidade, para não
- * escrever no banco a cada requisição.
+ * Registra o sinal da aba e, se houve interação, a atividade. Grava no máximo a cada 15 s por
+ * sessão, para não escrever no banco a cada requisição. Não reaviva sessão já vencida por falta
+ * de sinal ou por inatividade (a interação informada agora vale se a sessão ainda estava viva
+ * pelo sinal, para não perder o último minuto antes do prazo de inatividade).
  */
-export function registrarSinal(sessaoId, ativo, oculta = null) {
+export function registrarSinal(sessaoId, ativo) {
   return query(
     `UPDATE sessoes SET ultimo_sinal_em = now(),
-       ultima_atividade_em = CASE WHEN $2::boolean THEN now() ELSE ultima_atividade_em END,
-       aba_oculta = COALESCE($3::boolean, aba_oculta)
+       ultima_atividade_em = CASE WHEN $2::boolean THEN now() ELSE ultima_atividade_em END
      WHERE id = $1 AND encerrada_em IS NULL
+       AND GREATEST(ultimo_sinal_em, $4::timestamptz) >= now() - make_interval(secs => $3::int)
        AND (ultimo_sinal_em < now() - interval '15 seconds'
-         OR ($2::boolean AND ultima_atividade_em < now() - interval '15 seconds')
-         OR ($3::boolean IS NOT NULL AND aba_oculta IS DISTINCT FROM $3::boolean))`,
-    [sessaoId, ativo, oculta],
+         OR ($2::boolean AND ultima_atividade_em < now() - interval '15 seconds'))`,
+    [sessaoId, ativo, config.sessaoSemSinalS, referenciaSinal],
   );
 }
 
 /** Varredura periódica: fecha as sessões de abas que pararam de dar sinal. */
 export function iniciarVarredura(intervaloMs = 60_000) {
   const t = setInterval(() => {
-    encerrarVencidas().catch((err) => console.error('[api] Falha ao encerrar sessões vencidas:', err.message));
+    encerrarVencidas().catch((err) => {
+      marcarFalhaBanco();
+      console.error('[api] Falha ao encerrar sessões vencidas:', err.message);
+    });
   }, intervaloMs);
   t.unref();
   return t;

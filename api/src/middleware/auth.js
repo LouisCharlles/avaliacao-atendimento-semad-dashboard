@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db.js';
-import { encerrarSessao, encerrarVencidas, registrarSinal } from '../services/sessoes.js';
+import { encerrarSessao, encerrarVencidas, marcarFalhaBanco, registrarSinal } from '../services/sessoes.js';
 
 export const COOKIE_SESSAO = 'semad_sessao';
 
@@ -61,8 +61,7 @@ export function lerToken(req) {
  * sessão não foi revogada (troca de senha, de perfil ou desativação). Usa o perfil atual do banco.
  *
  * Toda requisição conta como atividade do usuário, exceto as marcadas com "X-Sinal: passivo"
- * (sinal periódico da aba sem interação e atualização automática do painel) e o aviso de aba
- * oculta (enviado por sendBeacon, que não permite cabeçalhos).
+ * (sinal periódico da aba sem interação e atualização automática do painel).
  */
 export async function exigirSessao(req, res, next) {
   const token = req.cookies?.[COOKIE_SESSAO];
@@ -83,6 +82,8 @@ export async function exigirSessao(req, res, next) {
     return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
   }
   try {
+    // Registra primeiro o sinal/atividade desta requisição e só então confere os prazos.
+    await registrarSinal(payload.sid, req.get('x-sinal') !== 'passivo');
     await encerrarVencidas(payload.sid);
     const { rows } = await query(
       `SELECT u.id, u.usuario, u.nome, u.perfil, u.ativo, u.sessao_versao, s.encerrada_em, s.motivo
@@ -101,14 +102,11 @@ export async function exigirSessao(req, res, next) {
       await encerrarSessao(payload.sid, 'revogada');
       return sessaoInvalida(res, 'Sessão encerrada. Faça login novamente.');
     }
-    // "?aba=oculta|visivel" vem do sinal da aba; nas demais requisições a situação não muda.
-    const aba = req.query?.aba;
-    const oculta = aba === 'oculta' ? true : aba === 'visivel' ? false : null;
-    await registrarSinal(payload.sid, req.get('x-sinal') !== 'passivo' && aba !== 'oculta', oculta);
     req.sessaoId = payload.sid;
     req.usuario = { id: u.id, usuario: u.usuario, nome: u.nome, perfil: u.perfil };
     return next();
   } catch (err) {
+    marcarFalhaBanco();
     return next(err);
   }
 }

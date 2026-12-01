@@ -38,6 +38,10 @@ services:
       ASSESSORIA_USER: ${ASSESSORIA_USER:-assessoria}
       ASSESSORIA_PASSWORD: ${ASSESSORIA_PASSWORD}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Sessões do painel (vazio = padrão: 8 h, 30 min de inatividade, 300 s sem sinal da aba).
+      SESSION_MAX_HOURS: ${SESSION_MAX_HOURS:-}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-}
+      SESSION_HEARTBEAT_TIMEOUT_SECONDS: ${SESSION_HEARTBEAT_TIMEOUT_SECONDS:-}
       REPORT_TIMEZONE: America/Fortaleza
       TZ: America/Fortaleza
 

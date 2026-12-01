@@ -8,14 +8,16 @@ function obrigatorio(nome) {
   return valor;
 }
 
-function positivo(nome, padrao) {
+/** Lê um prazo em segundos (valor da variável × fator). Vazio usa o padrão; inválido gera erro. */
+function prazoS(nome, padrao, fator) {
   const bruto = process.env[nome];
-  if (bruto === undefined || bruto.trim() === '') return padrao;
-  const valor = Number(bruto);
-  if (!Number.isFinite(valor) || valor <= 0) {
-    throw new Error(`Variável de ambiente ${nome} deve ser um número positivo (recebido: "${bruto}").`);
+  if (bruto === undefined || bruto.trim() === '') return padrao * fator;
+  const segundos = Math.round(Number(bruto) * fator);
+  // Limite de 30 dias: evita valores absurdos e estouro de inteiro no banco.
+  if (!Number.isFinite(segundos) || segundos < 1 || segundos > 30 * 86400) {
+    throw new Error(`Variável de ambiente ${nome} inválida (recebido: "${bruto}").`);
   }
-  return valor;
+  return segundos;
 }
 
 const ambiente = process.env.NODE_ENV ?? 'development';
@@ -26,10 +28,10 @@ export const config = {
   databaseUrl: obrigatorio('DATABASE_URL'),
   jwtSecret: obrigatorio('JWT_SECRET'),
   // Sessões do painel (em segundos): duração máxima (também a validade do token), inatividade
-  // e tempo sem sinal da aba visível (aba oculta usa o prazo de inatividade).
-  sessaoMaximaS: Math.round(positivo('SESSION_MAX_HOURS', 8) * 3600),
-  sessaoInatividadeS: Math.round(positivo('SESSION_IDLE_MINUTES', 30) * 60),
-  sessaoSemSinalS: Math.round(positivo('SESSION_HEARTBEAT_TIMEOUT_SECONDS', 300)),
+  // e tempo sem sinal da aba (a aba envia um sinal por minuto, mesmo em segundo plano).
+  sessaoMaximaS: prazoS('SESSION_MAX_HOURS', 8, 3600),
+  sessaoInatividadeS: prazoS('SESSION_IDLE_MINUTES', 30, 60),
+  sessaoSemSinalS: prazoS('SESSION_HEARTBEAT_TIMEOUT_SECONDS', 300, 1),
   // Em produção atrás de HTTPS, defina COOKIE_SECURE=true.
   cookieSecure: process.env.COOKIE_SECURE === 'true',
   // Chave compartilhada que o app do totem envia no cabeçalho X-Totem-Key.

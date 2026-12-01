@@ -76,8 +76,6 @@ CREATE TABLE IF NOT EXISTS sessoes (
   ultima_atividade_em  TIMESTAMPTZ  NOT NULL DEFAULT now(),
   -- Último sinal de vida da aba (enviado mesmo sem interação).
   ultimo_sinal_em      TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  -- A aba está em segundo plano: o navegador pode atrasar ou suspender o sinal.
-  aba_oculta           BOOLEAN      NOT NULL DEFAULT FALSE,
   encerrada_em         TIMESTAMPTZ,
   motivo               VARCHAR(20)  CHECK (motivo IN ('logout', 'aba_fechada', 'inatividade', 'expirada', 'revogada'))
 );

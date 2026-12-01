@@ -34,6 +34,8 @@ export default function App() {
   const [aviso, setAviso] = useState<string | null>(null);
   const logado = useRef(false);
   logado.current = usuario !== null;
+  // Outra aba avisou que entrou enquanto esta ainda verificava: não encerrar a sessão.
+  const entrouOutraAba = useRef(false);
 
   const entrar = useCallback((u: Usuario) => {
     marcarAba();
@@ -54,7 +56,7 @@ export default function App() {
         marcarAba(); // F5: segura a trava já, antes de conferir a sessão
       } else if (await outraAbaAberta()) {
         marcarAba();
-      } else if (!logado.current) {
+      } else if (!logado.current && !entrouOutraAba.current) {
         // Nenhuma aba do painel estava aberta: a sessão anterior acabou ao fechar a última aba.
         // (Se outra aba entrou durante a consulta, "entrou" já trouxe esta aba para a sessão.)
         desmarcarAba();
@@ -82,6 +84,7 @@ export default function App() {
         onSaiu: () => sair(),
         // Outra aba entrou: entra também (ou atualiza a identidade, se outra conta entrou).
         onEntrou: () => {
+          entrouOutraAba.current = true;
           api
             .sessao()
             .then((r) => {
@@ -107,6 +110,7 @@ export default function App() {
 
   const sessaoExpirada = useCallback(
     (mensagem?: string) => {
+      if (!logado.current) return; // 401 atrasado de uma tela que já saiu
       sair(mensagem ?? 'Sua sessão foi encerrada. Faça login novamente.');
       avisarSaida();
     },
