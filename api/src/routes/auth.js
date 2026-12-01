@@ -27,9 +27,9 @@ const loginSchema = z.object({
 });
 
 // bcrypt considera só os primeiros 72 bytes da senha; acima disso o resto seria ignorado em silêncio.
-const novaSenhaSchema = z
+export const novaSenhaSchema = z
   .string()
-  .min(10, 'A nova senha deve ter pelo menos 10 caracteres.')
+  .min(6, 'A nova senha deve ter pelo menos 6 caracteres.')
   .refine((s) => Buffer.byteLength(s, 'utf8') <= 72, 'A nova senha deve ter no máximo 72 caracteres.');
 
 const trocarSenhaSchema = z.object({
@@ -49,7 +49,7 @@ authRouter.post('/login', limiteLogin, async (req, res, next) => {
     const { usuario, senha } = dados.data;
 
     const { rows } = await query(
-      'SELECT id, usuario, nome, perfil, senha_hash FROM usuarios WHERE usuario = $1 AND ativo',
+      'SELECT id, usuario, nome, perfil, senha_hash, sessao_versao FROM usuarios WHERE usuario = $1 AND ativo',
       [usuario.toLowerCase()],
     );
     const u = rows[0];
@@ -101,7 +101,11 @@ authRouter.post('/trocar-senha', limiteLogin, async (req, res, next) => {
     }
 
     const hash = await bcrypt.hash(novaSenha, config.bcryptCusto);
-    await query('UPDATE usuarios SET senha_hash = $1 WHERE id = $2', [hash, u.id]);
+    // Incrementar a versão encerra as sessões abertas com a senha antiga.
+    await query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE id = $2', [
+      hash,
+      u.id,
+    ]);
     res.clearCookie(COOKIE_SESSAO, { path: '/' });
     return res.status(204).end();
   } catch (err) {

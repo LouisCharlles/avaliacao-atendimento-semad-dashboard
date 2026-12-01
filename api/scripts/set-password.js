@@ -26,13 +26,13 @@ async function lerSenha() {
 }
 
 const senha = await lerSenha();
-if (!senha || senha.length < 10) {
-  console.error('\nA senha deve ter pelo menos 10 caracteres.');
+if (!senha || senha.length < 6) {
+  console.error('\nA senha deve ter pelo menos 6 caracteres.');
   process.exit(1);
 }
 
 const hash = await bcrypt.hash(senha, config.bcryptCusto);
-const { rowCount } = await pool.query('UPDATE usuarios SET senha_hash = $1 WHERE usuario = $2', [hash, usuario]);
+const { rowCount } = await pool.query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE usuario = $2', [hash, usuario]);
 await pool.end();
 if (!rowCount) {
   console.error(`\nUsuário "${usuario}" não encontrado.`);

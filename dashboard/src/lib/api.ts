@@ -1,4 +1,4 @@
-import type { Filtros, Painel, Usuario } from './tipos';
+import type { Conta, Filtros, Painel, Perfil, Usuario } from './tipos';
 
 // Em produção o dashboard é servido pelo nginx na mesma origem da API (/api).
 const BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
@@ -45,6 +45,15 @@ export const api = {
   logout: () => requisicao<void>('/api/auth/logout', { method: 'POST' }),
   sessao: () => requisicao<{ usuario: Usuario }>('/api/auth/me'),
   painel: (f: Filtros) => requisicao<Painel>(`/api/painel?${paramsFiltros(f)}`),
+
+  // Gestão de contas (somente administrador).
+  usuarios: () => requisicao<{ usuarios: Conta[]; perfis: Record<Perfil, string> }>('/api/usuarios'),
+  criarUsuario: (dados: { usuario: string; nome: string; perfil: Perfil; senha: string }) =>
+    requisicao<{ usuario: Conta }>('/api/usuarios', { method: 'POST', body: JSON.stringify(dados) }),
+  editarUsuario: (id: number, dados: { nome?: string; perfil?: Perfil; ativo?: boolean }) =>
+    requisicao<{ usuario: Conta }>(`/api/usuarios/${id}`, { method: 'PATCH', body: JSON.stringify(dados) }),
+  redefinirSenha: (id: number, senha: string) =>
+    requisicao<void>(`/api/usuarios/${id}/senha`, { method: 'POST', body: JSON.stringify({ senha }) }),
 
   async baixarExcel(f: Filtros): Promise<void> {
     const res = await fetch(`${BASE}/api/painel/exportar/excel?${paramsFiltros(f)}`, { credentials: 'include' });

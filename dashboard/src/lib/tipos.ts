@@ -1,10 +1,18 @@
-export type Perfil = 'atendimento' | 'assessoria_tecnica';
+export type Perfil = 'atendimento' | 'assessoria_tecnica' | 'administrador';
 
 export interface Usuario {
   usuario: string;
   nome: string;
   perfil: Perfil;
   perfilRotulo: string;
+}
+
+/** Conta do painel, como a página de gestão de usuários (administrador) a vê. */
+export interface Conta extends Usuario {
+  id: number;
+  ativo: boolean;
+  criadoEm: string;
+  ultimoLoginEm: string | null;
 }
 
 export interface Filtros {
