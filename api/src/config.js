@@ -8,6 +8,18 @@ function obrigatorio(nome) {
   return valor;
 }
 
+/** Lê um prazo em segundos (valor da variável × fator). Vazio usa o padrão; inválido gera erro. */
+function prazoS(nome, padrao, fator) {
+  const bruto = process.env[nome];
+  if (bruto === undefined || bruto.trim() === '') return padrao * fator;
+  const segundos = Math.round(Number(bruto) * fator);
+  // Limite de 30 dias: evita valores absurdos e estouro de inteiro no banco.
+  if (!Number.isFinite(segundos) || segundos < 1 || segundos > 30 * 86400) {
+    throw new Error(`Variável de ambiente ${nome} inválida (recebido: "${bruto}").`);
+  }
+  return segundos;
+}
+
 const ambiente = process.env.NODE_ENV ?? 'development';
 
 export const config = {
@@ -15,7 +27,11 @@ export const config = {
   porta: Number(process.env.PORT ?? 3000),
   databaseUrl: obrigatorio('DATABASE_URL'),
   jwtSecret: obrigatorio('JWT_SECRET'),
-  jwtExpiracao: process.env.JWT_EXPIRES_IN ?? '8h',
+  // Sessões do painel (em segundos): duração máxima (também a validade do token), inatividade
+  // e tempo sem sinal da aba (a aba envia um sinal por minuto, mesmo em segundo plano).
+  sessaoMaximaS: prazoS('SESSION_MAX_HOURS', 8, 3600),
+  sessaoInatividadeS: prazoS('SESSION_IDLE_MINUTES', 30, 60),
+  sessaoSemSinalS: prazoS('SESSION_HEARTBEAT_TIMEOUT_SECONDS', 300, 1),
   // Em produção atrás de HTTPS, defina COOKIE_SECURE=true.
   cookieSecure: process.env.COOKIE_SECURE === 'true',
   // Chave compartilhada que o app do totem envia no cabeçalho X-Totem-Key.

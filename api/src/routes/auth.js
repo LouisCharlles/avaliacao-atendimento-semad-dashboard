@@ -3,8 +3,9 @@ import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { config } from '../config.js';
-import { query } from '../db.js';
-import { COOKIE_SESSAO, emitirToken, exigirSessao, opcoesCookie } from '../middleware/auth.js';
+import { pool, query } from '../db.js';
+import { emitirToken, exigirSessao, lerToken, limparCookie, nomeCookie, opcoesCookie } from '../middleware/auth.js';
+import { criarSessao, encerrarSessao, encerrarSessoesDoUsuario } from '../services/sessoes.js';
 import { PERFIS } from '../domain.js';
 
 export const authRouter = Router();
@@ -64,7 +65,8 @@ authRouter.post('/login', limiteLogin, async (req, res, next) => {
     if (!u || !ok) return res.status(401).json({ erro: 'Usuário ou senha inválidos.' });
 
     await query('UPDATE usuarios SET ultimo_login_em = now() WHERE id = $1', [u.id]);
-    res.cookie(COOKIE_SESSAO, emitirToken(u), opcoesCookie());
+    const sessaoId = await criarSessao(u.id, req);
+    res.cookie(nomeCookie(req), emitirToken(u, sessaoId), opcoesCookie(req));
     return res.json({ usuario: publico(u) });
   } catch (err) {
     return next(err);
@@ -101,20 +103,51 @@ authRouter.post('/trocar-senha', limiteLogin, async (req, res, next) => {
     }
 
     const hash = await bcrypt.hash(novaSenha, config.bcryptCusto);
-    // Incrementar a versão encerra as sessões abertas com a senha antiga.
-    await query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE id = $2', [
-      hash,
-      u.id,
-    ]);
-    res.clearCookie(COOKIE_SESSAO, { path: '/' });
+    // Senha nova e encerramento das sessões abertas com a senha antiga, juntos (transação).
+    const cliente = await pool.connect();
+    try {
+      await cliente.query('BEGIN');
+      await cliente.query('UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE id = $2', [
+        hash,
+        u.id,
+      ]);
+      await encerrarSessoesDoUsuario(u.id, cliente);
+      await cliente.query('COMMIT');
+    } catch (err) {
+      await cliente.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      cliente.release();
+    }
+    limparCookie(req, res);
     return res.status(204).end();
   } catch (err) {
     return next(err);
   }
 });
 
-authRouter.post('/logout', (req, res) => {
-  res.clearCookie(COOKIE_SESSAO, { path: '/' });
+// Encerra a sessão. O painel envia motivo "aba_fechada" quando é aberto numa aba nova sem
+// nenhuma outra aba do painel aberta: a sessão anterior terminou quando a última aba fechou.
+authRouter.post('/logout', async (req, res, next) => {
+  try {
+    const payload = lerToken(req);
+    if (typeof payload?.sid === 'string') {
+      const motivo = req.body?.motivo === 'aba_fechada' ? 'aba_fechada' : 'logout';
+      await encerrarSessao(payload.sid, motivo).catch((err) => {
+        // sid malformado (token antigo): não há sessão para encerrar.
+        if (err.code !== '22P02') throw err;
+      });
+    }
+    limparCookie(req, res);
+    return res.status(204).end();
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Sinal periódico da aba aberta. Com "X-Sinal: passivo" mantém a sessão viva sem contar como
+// atividade do usuário; sem o cabeçalho (ou "ativo") registra também a atividade.
+authRouter.post('/sinal', exigirSessao, (req, res) => {
   res.status(204).end();
 });
 

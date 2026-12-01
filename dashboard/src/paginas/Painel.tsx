@@ -19,7 +19,7 @@ const ATUALIZAR_A_CADA_MS = 2 * 60 * 1000;
 
 interface Props {
   usuario: Usuario;
-  onSessaoExpirada: () => void;
+  onSessaoExpirada: (mensagem?: string) => void;
 }
 
 export default function PainelPagina({ usuario, onSessaoExpirada }: Props) {
@@ -32,14 +32,14 @@ export default function PainelPagina({ usuario, onSessaoExpirada }: Props) {
   const raiz = useRef<HTMLDivElement>(null);
 
   const carregar = useCallback(
-    async (f: Filtros) => {
+    async (f: Filtros, automatico = false) => {
       try {
-        const p = await api.painel(f);
+        const p = await api.painel(f, automatico);
         setPainel(p);
         setErro(null);
         setAtualizadoEm(new Date());
       } catch (e) {
-        if (e instanceof ErroApi && e.status === 401) return onSessaoExpirada();
+        if (e instanceof ErroApi && e.status === 401) return onSessaoExpirada(e.message);
         setErro(e instanceof Error ? e.message : 'Falha ao carregar os dados.');
       }
     },
@@ -48,7 +48,7 @@ export default function PainelPagina({ usuario, onSessaoExpirada }: Props) {
 
   useEffect(() => {
     carregar(filtros);
-    const t = setInterval(() => carregar(filtros), ATUALIZAR_A_CADA_MS);
+    const t = setInterval(() => carregar(filtros, true), ATUALIZAR_A_CADA_MS);
     return () => clearInterval(t);
   }, [filtros, carregar]);
 

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ErroApi } from '../lib/api';
-import type { Conta, Perfil, Usuario } from '../lib/tipos';
-import { dataHoraBr } from '../lib/formato';
+import type { Conta, Perfil, ResumoSessoes, Usuario } from '../lib/tipos';
+import { dataHoraBr, duracao } from '../lib/formato';
 import Cartao from '../components/Cartao';
 import CampoSenha from '../components/CampoSenha';
 import Rodape from '../components/Rodape';
@@ -18,20 +18,27 @@ type Modo = { tipo: 'novo' } | { tipo: 'editar'; conta: Conta } | { tipo: 'senha
 
 interface Props {
   usuario: Usuario;
-  onSessaoExpirada: () => void;
+  onSessaoExpirada: (mensagem?: string) => void;
 }
 
 export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
   const [contas, setContas] = useState<Conta[] | null>(null);
   const [perfis, setPerfis] = useState<Record<Perfil, string>>(PERFIS_PADRAO);
+  const [resumo, setResumo] = useState<ResumoSessoes | null>(null);
   const [modo, setModo] = useState<Modo>({ tipo: 'novo' });
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<number | null>(null);
+  const formulario = useRef<HTMLDivElement>(null);
+
+  // O formulário fica abaixo da tabela: ao escolher Editar/Senha, rola até ele.
+  useEffect(() => {
+    if (modo.tipo !== 'novo') formulario.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [modo]);
 
   const tratarErro = useCallback(
     (e: unknown, padrao: string) => {
-      if (e instanceof ErroApi && e.status === 401) return onSessaoExpirada();
+      if (e instanceof ErroApi && e.status === 401) return onSessaoExpirada(e.message);
       setSucesso(null);
       setErro(e instanceof Error ? e.message : padrao);
     },
@@ -43,6 +50,7 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
       const r = await api.usuarios();
       setContas(r.usuarios);
       setPerfis(r.perfis);
+      setResumo(r.resumoSessoes);
     } catch (e) {
       tratarErro(e, 'Falha ao carregar os usuários.');
     }
@@ -85,6 +93,13 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
               Crie contas, ajuste perfis e redefina senhas
               {contas && ` · ${contas.length} contas, ${ativos} ativas`}
             </p>
+            {resumo && (
+              <p className="tenue">
+                {resumo.quantidade > 0 && resumo.usoMedioSegundos !== null
+                  ? `Tempo médio de uso por sessão (30 dias): ${duracao(resumo.usoMedioSegundos)} em ${resumo.quantidade} ${resumo.quantidade === 1 ? 'sessão' : 'sessões'}`
+                  : 'Ainda não há sessões encerradas nos últimos 30 dias para calcular o tempo médio de uso.'}
+              </p>
+            )}
           </div>
         </div>
 
@@ -97,7 +112,7 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
         )}
 
         <div className="grade">
-          <Cartao className="c8" titulo="Contas" subtitulo="Contas desativadas não conseguem entrar, mas o histórico é preservado">
+          <Cartao className="c12" titulo="Contas" subtitulo="Contas desativadas não conseguem entrar, mas o histórico é preservado">
             {!contas ? (
               <div className="vazio">Carregando…</div>
             ) : (
@@ -109,7 +124,9 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
                       <th>Nome</th>
                       <th>Perfil</th>
                       <th>Situação</th>
-                      <th>Último acesso</th>
+                      <th title="Abaixo: sessões encerradas nos últimos 30 dias e tempo médio de uso (do login até a última interação)">
+                        Último acesso
+                      </th>
                       <th><span className="sr-only">Ações</span></th>
                     </tr>
                   </thead>
@@ -133,7 +150,16 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
                               {c.ativo ? 'Ativa' : 'Desativada'}
                             </span>
                           </td>
-                          <td>{c.ultimoLoginEm ? dataHoraBr(c.ultimoLoginEm) : <span className="tenue">Nunca entrou</span>}</td>
+                          <td>
+                            {c.ultimoLoginEm ? dataHoraBr(c.ultimoLoginEm) : <span className="tenue">Nunca entrou</span>}
+                            {c.sessoes.online && <span className="chip chip--ativo chip--online">online</span>}
+                            {c.sessoes.quantidade > 0 && c.sessoes.usoMedioSegundos !== null && (
+                              <small className="tenue linha-sessoes">
+                                {c.sessoes.quantidade} {c.sessoes.quantidade === 1 ? 'sessão' : 'sessões'} em 30 dias · média{' '}
+                                {duracao(c.sessoes.usoMedioSegundos)}
+                              </small>
+                            )}
+                          </td>
                           <td>
                             <div className="acoes">
                               <button className="btn btn--pequeno" onClick={() => setModo({ tipo: 'editar', conta: c })}>
@@ -164,7 +190,7 @@ export default function UsuariosPagina({ usuario, onSessaoExpirada }: Props) {
             )}
           </Cartao>
 
-          <div className="c4">
+          <div className="c6" ref={formulario}>
             {modo.tipo === 'novo' && (
               <FormNovo perfis={perfis} onConcluir={concluir} onErro={tratarErro} />
             )}

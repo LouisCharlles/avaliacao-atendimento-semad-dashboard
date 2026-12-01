@@ -63,3 +63,21 @@ CREATE TABLE IF NOT EXISTS auditoria_usuarios (
   ip            VARCHAR(64),
   criado_em     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
+
+-- Sessões do painel: uma linha por login. Mede o tempo de uso e permite encerrar a sessão
+-- quando a aba é fechada (o painel envia um sinal periódico) ou por inatividade.
+CREATE TABLE IF NOT EXISTS sessoes (
+  id                   UUID         PRIMARY KEY,
+  usuario_id           INTEGER      NOT NULL REFERENCES usuarios (id),
+  ip                   VARCHAR(64),
+  navegador            VARCHAR(300),
+  iniciada_em          TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  -- Última interação do usuário (clique, tecla, rolagem ou ação no painel).
+  ultima_atividade_em  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  -- Último sinal de vida da aba (enviado mesmo sem interação).
+  ultimo_sinal_em      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  encerrada_em         TIMESTAMPTZ,
+  motivo               VARCHAR(20)  CHECK (motivo IN ('logout', 'aba_fechada', 'inatividade', 'expirada', 'revogada'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessoes_usuario_inicio ON sessoes (usuario_id, iniciada_em);

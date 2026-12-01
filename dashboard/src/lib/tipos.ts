@@ -13,6 +13,14 @@ export interface Conta extends Usuario {
   ativo: boolean;
   criadoEm: string;
   ultimoLoginEm: string | null;
+  /** Sessões dos últimos 30 dias. */
+  sessoes: { quantidade: number; usoMedioSegundos: number | null; online: boolean };
+}
+
+/** Sessões encerradas nos últimos 30 dias, de todas as contas. */
+export interface ResumoSessoes {
+  quantidade: number;
+  usoMedioSegundos: number | null;
 }
 
 export interface Filtros {

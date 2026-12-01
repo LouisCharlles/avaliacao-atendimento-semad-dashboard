@@ -278,7 +278,8 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .chip--admin { background: #fff4d6; border-color: #f3dc9b; color: #6b4e00; font-weight: 600; }
 .chip--ativo { background: #e7f6ec; border-color: #b7e1c4; color: #1b5e33; }
 .chip--inativo { background: #fdecea; border-color: #f5c2bd; color: #8c1d18; }
-.chip--voce { margin-left: 6px; }
+.chip--voce, .chip--online { margin-left: 6px; }
+.linha-sessoes { display: block; font-size: 12px; margin-top: 2px; }
 .linha--inativa td { color: var(--tinta-3); }
 .tenue { color: var(--tinta-3); }
 .select--bloco { width: 100%; min-width: 0; height: 44px; }
